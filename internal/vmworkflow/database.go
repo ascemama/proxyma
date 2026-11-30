@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"embed"
 	"fmt"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -47,6 +48,42 @@ func OpenDatabase(path string) (*Database, error) {
 		return nil, err
 	}
 	return d, nil
+}
+
+// OpenReadOnlyDatabase opens an existing workflow database without applying
+// migrations or changing any persistent SQLite settings. Export and other
+// diagnostic readers use this path so inspection cannot create or modify the
+// workflow database.
+func OpenReadOnlyDatabase(path string) (*Database, error) {
+	path = strings.TrimSpace(path)
+	if path == "" {
+		return nil, fmt.Errorf("database path is required")
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		return nil, fmt.Errorf("open read-only workflow database: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("workflow database is not a regular file: %s", path)
+	}
+	absPath, err := filepath.Abs(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve workflow database path: %w", err)
+	}
+	dsn := (&url.URL{Scheme: "file", Path: filepath.ToSlash(absPath), RawQuery: "mode=ro"}).String()
+	db, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open read-only workflow database: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+	db.SetMaxIdleConns(1)
+	for _, pragma := range []string{"PRAGMA foreign_keys = ON", "PRAGMA query_only = ON", "PRAGMA busy_timeout = 5000"} {
+		if _, err := db.Exec(pragma); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("configure read-only workflow database: %w", err)
+		}
+	}
+	return &Database{DB: db, Path: absPath}, nil
 }
 
 func (d *Database) Close() error { return d.DB.Close() }

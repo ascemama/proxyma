@@ -15,9 +15,9 @@ import (
 )
 
 type cliOptions struct {
-	db, proxyConfig, profile, input, worker, finding, step, operation, report, asset, inspectKind, output, backupDir string
-	pretty, jsonOutput, actionRequired, confirmReset, force, checkProxyma                                            bool
-	leaseSeconds                                                                                                     int
+	db, proxyConfig, profile, input, worker, finding, step, operation, report, asset, inspectKind, output, csvOutput, backupDir, states string
+	pretty, jsonOutput, actionRequired, confirmReset, force, checkProxyma                                                               bool
+	leaseSeconds, sinceDays                                                                                                             int
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
@@ -36,7 +36,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&o.asset, "asset-id", "", "asset ID")
 	flags.StringVar(&o.inspectKind, "kind", "finding", "inspect kind: finding, plan, operation, report, access, events")
 	flags.StringVar(&o.output, "output", "", "output path")
+	flags.StringVar(&o.csvOutput, "csv-output", "", "findings CSV output path")
 	flags.StringVar(&o.backupDir, "backup-dir", "", "backup directory")
+	flags.StringVar(&o.states, "states", "", "comma-separated workflow states for export")
 	flags.BoolVar(&o.pretty, "pretty", false, "pretty JSON")
 	flags.BoolVar(&o.jsonOutput, "json", true, "JSON output")
 	flags.BoolVar(&o.actionRequired, "action-required", false, "exit based on actionable work")
@@ -44,6 +46,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	flags.BoolVar(&o.force, "force", false, "override safety checks")
 	flags.BoolVar(&o.checkProxyma, "check-proxyma", false, "check Proxyma during doctor")
 	flags.IntVar(&o.leaseSeconds, "lease-seconds", 900, "lease duration")
+	flags.IntVar(&o.sinceDays, "since-days", -1, "export findings updated in the last N days")
 	if err := flags.Parse(normalizeGlobalArgs(args)); err != nil {
 		return writeError(stdout, "", err, o.pretty)
 	}
@@ -58,7 +61,14 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return writeEnvelope(stdout, Envelope{ProtocolVersion: ProtocolVersion, OK: true, Command: command, Data: map[string]any{"version": info.Version, "commit": info.Commit, "schema_version": SchemaVersion}}, o.pretty)
 	}
 	if command == "help" {
-		return writeEnvelope(stdout, Envelope{ProtocolVersion: ProtocolVersion, OK: true, Command: command, Data: map[string]any{"commands": []string{"version", "doctor", "status", "inspect", "import", "reconcile-access", "pulse", "ready", "claim", "lease-renew", "lease-release", "plan", "step", "operation", "finding", "backup", "restore", "reset"}}}, o.pretty)
+		return writeEnvelope(stdout, Envelope{ProtocolVersion: ProtocolVersion, OK: true, Command: command, Data: map[string]any{"commands": []string{"version", "doctor", "status", "inspect", "import", "reconcile-access", "pulse", "ready", "claim", "lease-renew", "lease-release", "plan", "step", "operation", "finding", "export", "backup", "restore", "reset"}}}, o.pretty)
+	}
+	if command == "export" {
+		data, err := RunExport(context.Background(), o.db, ExportOptions{Output: o.output, CSVOutput: o.csvOutput, States: o.states, SinceDays: o.sinceDays, Force: o.force})
+		if err != nil {
+			return writeError(stdout, command, err, o.pretty)
+		}
+		return writeEnvelope(stdout, Envelope{ProtocolVersion: ProtocolVersion, OK: true, Command: command, Data: data}, o.pretty)
 	}
 	db, err := OpenDatabase(o.db)
 	if err != nil {
@@ -168,7 +178,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 }
 
 func normalizeGlobalArgs(args []string) []string {
-	valueFlags := map[string]bool{"--db": true, "--proxyma-config": true, "--profile": true, "--input": true, "--worker-id": true, "--finding-key": true, "--step-id": true, "--operation-id": true, "--report-id": true, "--asset-id": true, "--kind": true, "--output": true, "--backup-dir": true, "--lease-seconds": true}
+	valueFlags := map[string]bool{"--db": true, "--proxyma-config": true, "--profile": true, "--input": true, "--worker-id": true, "--finding-key": true, "--step-id": true, "--operation-id": true, "--report-id": true, "--asset-id": true, "--kind": true, "--output": true, "--csv-output": true, "--backup-dir": true, "--states": true, "--since-days": true, "--lease-seconds": true}
 	boolFlags := map[string]bool{"--pretty": true, "--json": true, "--action-required": true, "--confirm-reset": true, "--force": true, "--check-proxyma": true}
 	var globals, rest []string
 	for i := 0; i < len(args); i++ {
