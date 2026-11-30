@@ -10,10 +10,10 @@ TARGET_ARCH="${PROXYMA_CLIENT_ARCH:-}"
 ARCHIVE_NAME="proxyma-client-harness.tar.gz"
 LOCAL_BINARY=""
 LOCAL_HARNESS=""
-LOCAL_VM_WORKFLOW=""
+LOCAL_PROXYMA_CLIENT_VM_WORKFLOW=""
 HARNESS_TYPE=""
 SKILL_DIR=""
-WITH_VM_WORKFLOW=false
+WITH_PROXYMA_CLIENT_VM_WORKFLOW=false
 
 usage() {
   cat <<'EOF'
@@ -29,10 +29,10 @@ Options:
   --bin-dir DIR        Install proxyma-client in DIR (default: $HOME/.local/bin).
   --binary PATH        Install this locally built executable instead of downloading one.
   --harness PATH       Install this locally built harness archive instead of downloading one.
-  --vm-workflow PATH   Install this locally built vm-workflow executable.
+  --proxyma-client-vm-workflow PATH   Install this locally built proxyma-client-vm-workflow executable.
   --harness-type TYPE  Install the adapter for codex, claude, or generic (optional).
   --skill-dir DIR      Install the generic skill below DIR (required for generic).
-  --with-vm-workflow   Install vm-workflow and copy optional workflow assets.
+  --with-proxyma-client-vm-workflow   Install proxyma-client-vm-workflow and copy optional workflow assets.
   -h, --help           Show this help text.
 
 The installer does not accept credentials and does not modify PATH.
@@ -95,12 +95,12 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --harness=*) LOCAL_HARNESS="${1#*=}"; shift ;;
-    --vm-workflow)
-      [[ $# -ge 2 && -n "$2" ]] || { echo "--vm-workflow requires a path." >&2; exit 2; }
-      LOCAL_VM_WORKFLOW="$2"
+    --proxyma-client-vm-workflow)
+      [[ $# -ge 2 && -n "$2" ]] || { echo "--proxyma-client-vm-workflow requires a path." >&2; exit 2; }
+      LOCAL_PROXYMA_CLIENT_VM_WORKFLOW="$2"
       shift 2
       ;;
-    --vm-workflow=*) LOCAL_VM_WORKFLOW="${1#*=}"; shift ;;
+    --proxyma-client-vm-workflow=*) LOCAL_PROXYMA_CLIENT_VM_WORKFLOW="${1#*=}"; shift ;;
     --harness-type)
       [[ $# -ge 2 && -n "$2" ]] || { echo "--harness-type requires codex, claude, or generic." >&2; exit 2; }
       HARNESS_TYPE="$2"
@@ -113,14 +113,14 @@ while [[ $# -gt 0 ]]; do
       shift 2
       ;;
     --skill-dir=*) SKILL_DIR="${1#*=}"; shift ;;
-    --with-vm-workflow) WITH_VM_WORKFLOW=true; shift ;;
+    --with-proxyma-client-vm-workflow) WITH_PROXYMA_CLIENT_VM_WORKFLOW=true; shift ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
   esac
 done
 
-if [[ -n "$LOCAL_VM_WORKFLOW" && "$WITH_VM_WORKFLOW" != true ]]; then
-  echo "--vm-workflow requires --with-vm-workflow." >&2
+if [[ -n "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" && "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" != true ]]; then
+  echo "--proxyma-client-vm-workflow requires --with-proxyma-client-vm-workflow." >&2
   exit 2
 fi
 
@@ -145,12 +145,12 @@ if [[ -n "$LOCAL_BINARY" || -n "$LOCAL_HARNESS" ]]; then
 else
   validate_version "$VERSION"
 fi
-if [[ "$WITH_VM_WORKFLOW" == true && -n "$LOCAL_BINARY" && -z "$LOCAL_VM_WORKFLOW" ]]; then
-  echo "local --with-vm-workflow installation requires --vm-workflow PATH." >&2
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true && -n "$LOCAL_BINARY" && -z "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" ]]; then
+  echo "local --with-proxyma-client-vm-workflow installation requires --proxyma-client-vm-workflow PATH." >&2
   exit 2
 fi
-if [[ "$WITH_VM_WORKFLOW" == true && -z "$LOCAL_BINARY" && -n "$LOCAL_VM_WORKFLOW" ]]; then
-  echo "--vm-workflow is only valid with local --binary and --harness artifacts." >&2
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true && -z "$LOCAL_BINARY" && -n "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" ]]; then
+  echo "--proxyma-client-vm-workflow is only valid with local --binary and --harness artifacts." >&2
   exit 2
 fi
 
@@ -218,24 +218,24 @@ trap 'rm -rf "$TEMP_DIR"' EXIT
 BINARY_PATH="$TEMP_DIR/$BINARY_NAME"
 ARCHIVE_PATH="$TEMP_DIR/$ARCHIVE_NAME"
 CHECKSUM_PATH="$TEMP_DIR/SHA256SUMS"
-VM_WORKFLOW_BINARY_NAME=""
-VM_WORKFLOW_BINARY_PATH=""
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-  VM_WORKFLOW_BINARY_NAME="vm-workflow-$TARGET_OS-$TARGET_ARCH"
-  [[ "$TARGET_OS" == "windows" ]] && VM_WORKFLOW_BINARY_NAME+=".exe"
-  VM_WORKFLOW_BINARY_PATH="$TEMP_DIR/$VM_WORKFLOW_BINARY_NAME"
+PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME=""
+PROXYMA_CLIENT_VM_WORKFLOW_BINARY_PATH=""
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+  PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME="proxyma-client-vm-workflow-$TARGET_OS-$TARGET_ARCH"
+  [[ "$TARGET_OS" == "windows" ]] && PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME+=".exe"
+  PROXYMA_CLIENT_VM_WORKFLOW_BINARY_PATH="$TEMP_DIR/$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME"
 fi
 
 if [[ -n "$LOCAL_BINARY" ]]; then
   [[ -f "$LOCAL_BINARY" && ! -L "$LOCAL_BINARY" ]] || { echo "Local binary must be a regular file and not a symbolic link: $LOCAL_BINARY" >&2; exit 1; }
   [[ -f "$LOCAL_HARNESS" && ! -L "$LOCAL_HARNESS" ]] || { echo "Local harness archive must be a regular file and not a symbolic link: $LOCAL_HARNESS" >&2; exit 1; }
-  if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-    [[ -f "$LOCAL_VM_WORKFLOW" && ! -L "$LOCAL_VM_WORKFLOW" && -x "$LOCAL_VM_WORKFLOW" ]] || { echo "Local vm-workflow must be an executable regular file and not a symbolic link: $LOCAL_VM_WORKFLOW" >&2; exit 1; }
+  if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+    [[ -f "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" && ! -L "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" && -x "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" ]] || { echo "Local proxyma-client-vm-workflow must be an executable regular file and not a symbolic link: $LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" >&2; exit 1; }
   fi
   cp "$LOCAL_BINARY" "$BINARY_PATH"
   cp "$LOCAL_HARNESS" "$ARCHIVE_PATH"
-  if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-    cp "$LOCAL_VM_WORKFLOW" "$VM_WORKFLOW_BINARY_PATH"
+  if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+    cp "$LOCAL_PROXYMA_CLIENT_VM_WORKFLOW" "$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_PATH"
   fi
   echo "Installing local proxyma-client artifacts for $TARGET_OS/$TARGET_ARCH..."
 else
@@ -246,8 +246,8 @@ else
   fi
   echo "Downloading proxyma-client $VERSION for $TARGET_OS/$TARGET_ARCH..."
   release_assets=("$BINARY_NAME" "$ARCHIVE_NAME" "SHA256SUMS")
-  if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-    release_assets+=("$VM_WORKFLOW_BINARY_NAME")
+  if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+    release_assets+=("$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME")
   fi
   for asset_name in "${release_assets[@]}"; do
     curl --fail --location --silent --show-error --retry 3 \
@@ -284,8 +284,8 @@ verify_checksum() {
 if [[ -z "$LOCAL_BINARY" ]]; then
   verify_checksum "$BINARY_NAME" "$BINARY_PATH"
   verify_checksum "$ARCHIVE_NAME" "$ARCHIVE_PATH"
-  if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-    verify_checksum "$VM_WORKFLOW_BINARY_NAME" "$VM_WORKFLOW_BINARY_PATH"
+  if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+    verify_checksum "$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_NAME" "$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_PATH"
   fi
 fi
 
@@ -322,7 +322,7 @@ for required in \
     exit 1
   fi
 done
-if [[ "$WITH_VM_WORKFLOW" == true && ! -d "$PAYLOAD_DIR/workflows" ]]; then
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true && ! -d "$PAYLOAD_DIR/workflows" ]]; then
   echo "Harness archive is missing optional workflow assets: $PAYLOAD_DIR/workflows" >&2
   exit 1
 fi
@@ -355,7 +355,7 @@ render_workflow_cron() {
   local project_q bin_q db_q config_q prompt_q launcher_q profile_q report_q
 
   project_q="$(printf '%q' "$PROJECT_DIR")"
-  bin_q="$(printf '%q' "$INSTALLED_VM_WORKFLOW")"
+  bin_q="$(printf '%q' "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW")"
   db_q="$(printf '%q' "/var/lib/proxyma-client-vulnerability-management/workflow.sqlite")"
   config_q="$(printf '%q' "$PROJECT_DIR/harness/proxyma-client.json")"
   prompt_q="$(printf '%q' "$PROJECT_DIR/harness/workflows/vulnerability-management/prompt.md")"
@@ -364,13 +364,13 @@ render_workflow_cron() {
   report_q="$(printf '%q' "/var/lib/proxyma-client-vulnerability-management/incoming/latest.csv")"
   content="$(<"$template_path")"
   content="${content//__PROJECT_DIR__/$project_q}"
-  content="${content//__VM_WORKFLOW_BIN__/$bin_q}"
-  content="${content//__VM_WORKFLOW_DB__/$db_q}"
-  content="${content//__VM_WORKFLOW_PROXYMA_CONFIG__/$config_q}"
-  content="${content//__VM_WORKFLOW_PROMPT__/$prompt_q}"
-  content="${content//__VM_WORKFLOW_LAUNCHER__/$launcher_q}"
-  content="${content//__VM_WORKFLOW_PROFILE__/$profile_q}"
-  content="${content//__VM_WORKFLOW_REPORT__/$report_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_BIN__/$bin_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_DB__/$db_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_PROXYMA_CONFIG__/$config_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_PROMPT__/$prompt_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_LAUNCHER__/$launcher_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_PROFILE__/$profile_q}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_REPORT__/$report_q}"
   if [[ "$content" == *__*__* ]]; then
     echo "Workflow cron template contains an unresolved placeholder: $template_path" >&2
     exit 1
@@ -385,20 +385,20 @@ render_workflow_prompt() {
   local content value
 
   content="$(<"$template_path")"
-  value="$INSTALLED_VM_WORKFLOW"
+  value="$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW"
   value="${value//\'/\'\\\'\'}"
-  content="${content//__VM_WORKFLOW_BIN__/$value}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_BIN__/$value}"
   value="/var/lib/proxyma-client-vulnerability-management/workflow.sqlite"
   value="${value//\'/\'\\\'\'}"
-  content="${content//__VM_WORKFLOW_DB__/$value}"
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_DB__/$value}"
   value="$PROJECT_DIR/harness/proxyma-client.json"
   value="${value//\'/\'\\\'\'}"
-  content="${content//__VM_WORKFLOW_PROXYMA_CONFIG__/$value}"
-  if [[ "$content" == *__VM_WORKFLOW_BIN__* || "$content" == *__VM_WORKFLOW_DB__* || "$content" == *__VM_WORKFLOW_PROXYMA_CONFIG__* ]]; then
+  content="${content//__PROXYMA_CLIENT_VM_WORKFLOW_PROXYMA_CONFIG__/$value}"
+  if [[ "$content" == *__PROXYMA_CLIENT_VM_WORKFLOW_BIN__* || "$content" == *__PROXYMA_CLIENT_VM_WORKFLOW_DB__* || "$content" == *__PROXYMA_CLIENT_VM_WORKFLOW_PROXYMA_CONFIG__* ]]; then
     echo "Workflow prompt contains an unresolved static placeholder: $template_path" >&2
     exit 1
   fi
-  if [[ "$content" != *__VM_WORKFLOW_WORKER_ID__* ]]; then
+  if [[ "$content" != *__PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID__* ]]; then
     echo "Workflow prompt is missing the worker-ID marker: $template_path" >&2
     exit 1
   fi
@@ -407,7 +407,7 @@ render_workflow_prompt() {
 }
 
 INSTALLED_BINARY="$BIN_DIR/proxyma-client"
-INSTALLED_VM_WORKFLOW="$BIN_DIR/vm-workflow"
+INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW="$BIN_DIR/proxyma-client-vm-workflow"
 HARNESS_DIR="$PROJECT_DIR/harness"
 ROOT_ADAPTER_DIR=""
 ROOT_ADAPTER_PATH=""
@@ -425,8 +425,8 @@ if [[ -e "$INSTALLED_BINARY" && ( ! -f "$INSTALLED_BINARY" || -L "$INSTALLED_BIN
   echo "Installed binary target must be a regular file and not a symbolic link: $INSTALLED_BINARY" >&2
   exit 1
 fi
-if [[ "$WITH_VM_WORKFLOW" == true && -e "$INSTALLED_VM_WORKFLOW" && ( ! -f "$INSTALLED_VM_WORKFLOW" || -L "$INSTALLED_VM_WORKFLOW" ) ]]; then
-  echo "Installed vm-workflow target must be a regular file and not a symbolic link: $INSTALLED_VM_WORKFLOW" >&2
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true && -e "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" && ( ! -f "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" || -L "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" ) ]]; then
+  echo "Installed proxyma-client-vm-workflow target must be a regular file and not a symbolic link: $INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" >&2
   exit 1
 fi
 if [[ -e "$HARNESS_DIR" && ( ! -d "$HARNESS_DIR" || -L "$HARNESS_DIR" ) ]]; then
@@ -483,9 +483,9 @@ owned_destinations=(
   "$HARNESS_DIR/.claude"
   "$HARNESS_DIR/RELEASE"
 )
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
   owned_destinations+=("$HARNESS_DIR/workflows")
-  owned_destinations+=("$INSTALLED_VM_WORKFLOW")
+  owned_destinations+=("$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW")
 fi
 if [[ -n "$ROOT_ADAPTER_PATH" ]]; then
   owned_destinations+=("$ROOT_ADAPTER_PATH")
@@ -502,15 +502,15 @@ if [[ -e "$NEW_BINARY" || -e "$BACKUP_BINARY" ]]; then
   echo "Refusing conflicting binary transaction path for $INSTALLED_BINARY" >&2
   exit 1
 fi
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-  NEW_VM_WORKFLOW="${INSTALLED_VM_WORKFLOW}.proxyma-new.$$"
-  BACKUP_VM_WORKFLOW="${INSTALLED_VM_WORKFLOW}.proxyma-backup.$$"
-  if [[ -e "$NEW_VM_WORKFLOW" || -e "$BACKUP_VM_WORKFLOW" ]]; then
-    echo "Refusing conflicting vm-workflow transaction path for $INSTALLED_VM_WORKFLOW" >&2
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+  NEW_PROXYMA_CLIENT_VM_WORKFLOW="${INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW}.proxyma-new.$$"
+  BACKUP_PROXYMA_CLIENT_VM_WORKFLOW="${INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW}.proxyma-backup.$$"
+  if [[ -e "$NEW_PROXYMA_CLIENT_VM_WORKFLOW" || -e "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW" ]]; then
+    echo "Refusing conflicting proxyma-client-vm-workflow transaction path for $INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" >&2
     exit 1
   fi
 fi
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
   render_workflow_prompt \
     "$PAYLOAD_DIR/workflows/vulnerability-management/prompt.md" \
     "$TEMP_DIR/configured-prompt"
@@ -530,16 +530,16 @@ if ! mv "$NEW_BINARY" "$INSTALLED_BINARY"; then
   exit 1
 fi
 [[ ! -e "$BACKUP_BINARY" ]] || rm -f "$BACKUP_BINARY"
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-  install -m 0755 "$VM_WORKFLOW_BINARY_PATH" "$NEW_VM_WORKFLOW"
-  if [[ -e "$INSTALLED_VM_WORKFLOW" ]]; then mv "$INSTALLED_VM_WORKFLOW" "$BACKUP_VM_WORKFLOW"; fi
-  if ! mv "$NEW_VM_WORKFLOW" "$INSTALLED_VM_WORKFLOW"; then
-    [[ ! -e "$BACKUP_VM_WORKFLOW" ]] || mv "$BACKUP_VM_WORKFLOW" "$INSTALLED_VM_WORKFLOW"
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+  install -m 0755 "$PROXYMA_CLIENT_VM_WORKFLOW_BINARY_PATH" "$NEW_PROXYMA_CLIENT_VM_WORKFLOW"
+  if [[ -e "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" ]]; then mv "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW"; fi
+  if ! mv "$NEW_PROXYMA_CLIENT_VM_WORKFLOW" "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW"; then
+    [[ ! -e "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW" ]] || mv "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW" "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW"
     exit 1
   fi
-  [[ ! -e "$BACKUP_VM_WORKFLOW" ]] || rm -f "$BACKUP_VM_WORKFLOW"
-  if ! "$INSTALLED_VM_WORKFLOW" version >/dev/null; then
-    echo "Installed vm-workflow failed its version check: $INSTALLED_VM_WORKFLOW" >&2
+  [[ ! -e "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW" ]] || rm -f "$BACKUP_PROXYMA_CLIENT_VM_WORKFLOW"
+  if ! "$INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" version >/dev/null; then
+    echo "Installed proxyma-client-vm-workflow failed its version check: $INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW" >&2
     exit 1
   fi
 fi
@@ -563,7 +563,7 @@ fi
 for owned in instruction-pack examples tests .agents .claude generic RELEASE; do
   replace_path "$PAYLOAD_DIR/$owned" "$HARNESS_DIR/$owned"
 done
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
   replace_path "$PAYLOAD_DIR/workflows" "$HARNESS_DIR/workflows"
 fi
 
@@ -581,8 +581,8 @@ fi
 echo "Installed proxyma-client at $INSTALLED_BINARY"
 echo "Project directory: $PROJECT_DIR"
 echo "Installed the matching harness at $HARNESS_DIR"
-if [[ "$WITH_VM_WORKFLOW" == true ]]; then
-  echo "Installed vm-workflow at $INSTALLED_VM_WORKFLOW"
+if [[ "$WITH_PROXYMA_CLIENT_VM_WORKFLOW" == true ]]; then
+  echo "Installed proxyma-client-vm-workflow at $INSTALLED_PROXYMA_CLIENT_VM_WORKFLOW"
   echo "Generated configured workflow cron file at $HARNESS_DIR/workflows/vulnerability-management/cron"
 fi
 if [[ "$HARNESS_TYPE" == "codex" ]]; then

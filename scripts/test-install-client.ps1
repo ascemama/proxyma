@@ -34,9 +34,9 @@ function New-Release([string]$ReleaseDir, [string]$Arch, [string]$Marker) {
     New-Item -ItemType Directory -Force -Path $ReleaseDir | Out-Null
     $binaryName = "proxyma-client-windows-$Arch.exe"
     Set-Content -LiteralPath (Join-Path $ReleaseDir $binaryName) -Value $Marker
-    Copy-Item -LiteralPath (Join-Path $TestRoot "vm-workflow-fixture.exe") -Destination (Join-Path $ReleaseDir "vm-workflow-windows-$Arch.exe")
+    Copy-Item -LiteralPath (Join-Path $TestRoot "proxyma-client-vm-workflow-fixture.exe") -Destination (Join-Path $ReleaseDir "proxyma-client-vm-workflow-windows-$Arch.exe")
     New-HarnessArchive (Join-Path $ReleaseDir "proxyma-client-harness.tar.gz") $Marker
-    $lines = foreach ($name in @($binaryName, "proxyma-client-harness.tar.gz", "vm-workflow-windows-$Arch.exe")) {
+    $lines = foreach ($name in @($binaryName, "proxyma-client-harness.tar.gz", "proxyma-client-vm-workflow-windows-$Arch.exe")) {
         $hash = (Get-FileHash -LiteralPath (Join-Path $ReleaseDir $name) -Algorithm SHA256).Hash.ToLowerInvariant()
         "$hash  $name"
     }
@@ -62,8 +62,8 @@ try {
     $env:PROXYMA_RELEASE_BASE_URL = ([Uri]::new($TestRoot)).AbsoluteUri.TrimEnd('/')
     $env:PROXYMA_CLIENT_OS = "windows"
     $env:PROXYMA_CLIENT_ARCH = "x64"
-    & go build -o (Join-Path $TestRoot "vm-workflow-fixture.exe") ./cmd/vm-workflow
-    if ($LASTEXITCODE -ne 0) { Fail "could not build vm-workflow test fixture" }
+    & go build -o (Join-Path $TestRoot "proxyma-client-vm-workflow-fixture.exe") ./cmd/proxyma-client-vm-workflow
+    if ($LASTEXITCODE -ne 0) { Fail "could not build proxyma-client-vm-workflow test fixture" }
     $exact = Join-Path $TestRoot "releases\download\v1.2.3"
     New-Release $exact "amd64" "first"
     $project = Join-Path $TestRoot "project"
@@ -72,7 +72,7 @@ try {
     & $Installer -Version v1.2.3 -HarnessType codex -ProjectDir $project -BinDir $bin
     if ($env:PATH -ne $originalPath) { Fail "installer changed PATH" }
     if ((Get-Content -LiteralPath (Join-Path $bin "proxyma-client.exe") -Raw).Trim() -ne "first") { Fail "wrong binary was installed" }
-    if (Test-Path -LiteralPath (Join-Path $bin "vm-workflow.exe")) { Fail "vm-workflow was installed without opt-in" }
+    if (Test-Path -LiteralPath (Join-Path $bin "proxyma-client-vm-workflow.exe")) { Fail "proxyma-client-vm-workflow was installed without opt-in" }
     if ((Get-Content -LiteralPath (Join-Path $project "harness\instruction-pack\proxyma-harness.md") -Raw).Trim() -ne "first") { Fail "harness was not installed" }
     if (-not (Test-Path -LiteralPath (Join-Path $project ".agents\skills\proxyma-harness\SKILL.md"))) { Fail "Codex adapter was not installed" }
     if (Test-Path -LiteralPath (Join-Path $project ".claude\skills\proxyma-harness")) { Fail "Claude adapter was installed during Codex install" }
@@ -95,17 +95,17 @@ try {
 
     $vmProject = Join-Path $TestRoot "vm-project"
     New-Item -ItemType Directory -Path $vmProject | Out-Null
-    & $Installer -Version v1.2.3 -WithVMWorkflow -ProjectDir $vmProject -BinDir (Join-Path $TestRoot "vm-bin")
+    & $Installer -Version v1.2.3 -WithProxymaClientVMWorkflow -ProjectDir $vmProject -BinDir (Join-Path $TestRoot "vm-bin")
     $vmPrompt = Join-Path $vmProject "harness\workflows\vulnerability-management\prompt.md"
-    if (-not (Select-String -LiteralPath $vmPrompt -Pattern ([regex]::Escape((Join-Path (Join-Path $TestRoot "vm-bin") "vm-workflow.exe"))))) { Fail "opt-in workflow prompt was not rendered" }
-    if (-not (Select-String -LiteralPath $vmPrompt -Pattern "__VM_WORKFLOW_WORKER_ID__")) { Fail "worker marker was not preserved" }
-    if (Select-String -LiteralPath $vmPrompt -Pattern "__VM_WORKFLOW_(BIN|DB|PROXYMA_CONFIG)__") { Fail "static prompt placeholder remained" }
-    if (-not (Test-Path -LiteralPath (Join-Path $TestRoot "vm-bin\vm-workflow.exe"))) { Fail "opt-in vm-workflow was not installed" }
+    if (-not (Select-String -LiteralPath $vmPrompt -Pattern ([regex]::Escape((Join-Path (Join-Path $TestRoot "vm-bin") "proxyma-client-vm-workflow.exe"))))) { Fail "opt-in workflow prompt was not rendered" }
+    if (-not (Select-String -LiteralPath $vmPrompt -Pattern "__PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID__")) { Fail "worker marker was not preserved" }
+    if (Select-String -LiteralPath $vmPrompt -Pattern "__PROXYMA_CLIENT_VM_WORKFLOW_(BIN|DB|PROXYMA_CONFIG)__") { Fail "static prompt placeholder remained" }
+    if (-not (Test-Path -LiteralPath (Join-Path $TestRoot "vm-bin\proxyma-client-vm-workflow.exe"))) { Fail "opt-in proxyma-client-vm-workflow was not installed" }
     Set-Content -LiteralPath $vmPrompt -Value "local-workflow"
     & $Installer -Version v1.2.3 -ProjectDir $vmProject -BinDir (Join-Path $TestRoot "vm-bin")
     if ((Get-Content -LiteralPath $vmPrompt -Raw).Trim() -ne "local-workflow") { Fail "unflagged reinstall modified workflow assets" }
-    & $Installer -Version v1.2.3 -WithVMWorkflow -ProjectDir $vmProject -BinDir (Join-Path $TestRoot "vm-bin")
-    if (-not (Select-String -LiteralPath $vmPrompt -Pattern "__VM_WORKFLOW_WORKER_ID__")) { Fail "flagged reinstall did not refresh configured workflow prompt" }
+    & $Installer -Version v1.2.3 -WithProxymaClientVMWorkflow -ProjectDir $vmProject -BinDir (Join-Path $TestRoot "vm-bin")
+    if (-not (Select-String -LiteralPath $vmPrompt -Pattern "__PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID__")) { Fail "flagged reinstall did not refresh configured workflow prompt" }
 
     $env:PROXYMA_CLIENT_ARCH = "arm64"
     $latest = Join-Path $TestRoot "releases\latest\download"
@@ -156,9 +156,9 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $localProject ".claude\skills\proxyma-harness\SKILL.md"))) { Fail "local Claude adapter was not installed" }
     if (Test-Path -LiteralPath (Join-Path $localProject ".agents\skills\proxyma-harness")) { Fail "local install created the wrong adapter" }
     Invoke-ExpectedFailure { & $Installer -Binary (Join-Path $localRelease "proxyma-client-windows-arm64.exe") -ProjectDir $localProject -BinDir $localBin } "local mode accepted only one artifact"
-    Invoke-ExpectedFailure { & $Installer -Binary (Join-Path $localRelease "proxyma-client-windows-arm64.exe") -Harness (Join-Path $localRelease "proxyma-client-harness.tar.gz") -WithVMWorkflow -ProjectDir $localProject -BinDir $localBin } "local workflow install accepted a missing vm-workflow path"
-    & $Installer -Binary (Join-Path $localRelease "proxyma-client-windows-arm64.exe") -Harness (Join-Path $localRelease "proxyma-client-harness.tar.gz") -VMWorkflow (Join-Path $localRelease "vm-workflow-windows-arm64.exe") -WithVMWorkflow -ProjectDir $localProject -BinDir $localBin
-    if (-not (Test-Path -LiteralPath (Join-Path $localBin "vm-workflow.exe"))) { Fail "local vm-workflow was not installed" }
+    Invoke-ExpectedFailure { & $Installer -Binary (Join-Path $localRelease "proxyma-client-windows-arm64.exe") -Harness (Join-Path $localRelease "proxyma-client-harness.tar.gz") -WithProxymaClientVMWorkflow -ProjectDir $localProject -BinDir $localBin } "local workflow install accepted a missing proxyma-client-vm-workflow path"
+    & $Installer -Binary (Join-Path $localRelease "proxyma-client-windows-arm64.exe") -Harness (Join-Path $localRelease "proxyma-client-harness.tar.gz") -ProxymaClientVMWorkflow (Join-Path $localRelease "proxyma-client-vm-workflow-windows-arm64.exe") -WithProxymaClientVMWorkflow -ProjectDir $localProject -BinDir $localBin
+    if (-not (Test-Path -LiteralPath (Join-Path $localBin "proxyma-client-vm-workflow.exe"))) { Fail "local proxyma-client-vm-workflow was not installed" }
 
     $env:PROXYMA_CLIENT_ARCH = "amd64"
     $bad = Join-Path $TestRoot "releases\download\v1.2.4"

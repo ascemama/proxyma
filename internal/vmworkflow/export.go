@@ -211,7 +211,10 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		return exportSnapshot{}, fmt.Errorf("read workflow schema version: %w", err)
 	}
-	if version != 1 {
+	if version == 1 {
+		return exportSnapshot{}, fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
+	}
+	if version != 2 {
 		return exportSnapshot{}, fmt.Errorf("unsupported workflow schema version %d; expected %s", version, SchemaVersion)
 	}
 
@@ -446,7 +449,7 @@ func formatOptionalInt(value int) string {
 }
 
 func writeExportFiles(snapshot exportSnapshot, workbookPath, csvPath string, force bool) error {
-	workbookTemp, err := os.CreateTemp(filepath.Dir(workbookPath), ".vm-workflow-export-*.xlsx")
+	workbookTemp, err := os.CreateTemp(filepath.Dir(workbookPath), ".proxyma-client-vm-workflow-export-*.xlsx")
 	if err != nil {
 		return fmt.Errorf("create workbook temporary file: %w", err)
 	}
@@ -454,7 +457,7 @@ func writeExportFiles(snapshot exportSnapshot, workbookPath, csvPath string, for
 	_ = workbookTemp.Close()
 	defer os.Remove(workbookTempPath)
 
-	csvTemp, err := os.CreateTemp(filepath.Dir(csvPath), ".vm-workflow-export-*.csv")
+	csvTemp, err := os.CreateTemp(filepath.Dir(csvPath), ".proxyma-client-vm-workflow-export-*.csv")
 	if err != nil {
 		return fmt.Errorf("create CSV temporary file: %w", err)
 	}

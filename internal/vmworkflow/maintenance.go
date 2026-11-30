@@ -90,7 +90,7 @@ func (d *Database) Backup(ctx context.Context, output string) (string, error) {
 	}
 	path := output
 	if info, err := os.Stat(output); err == nil && info.IsDir() {
-		path = filepath.Join(output, "vm-workflow-"+time.Now().UTC().Format("20060102T150405Z")+".sqlite")
+		path = filepath.Join(output, "proxyma-client-vm-workflow-"+time.Now().UTC().Format("20060102T150405Z")+".sqlite")
 	}
 	if _, err := os.Stat(path); err == nil {
 		return "", fmt.Errorf("backup destination already exists: %s", path)
@@ -122,7 +122,7 @@ func (d *Database) Reset(ctx context.Context, backupDir string, confirm, force b
 		return "", err
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	quarantine := filepath.Join(backupDir, "vm-workflow-reset-"+stamp+".sqlite")
+	quarantine := filepath.Join(backupDir, "proxyma-client-vm-workflow-reset-"+stamp+".sqlite")
 	if err := d.DB.Close(); err != nil {
 		return "", err
 	}

@@ -21,10 +21,10 @@ type cliOptions struct {
 }
 
 func Run(args []string, stdout, stderr io.Writer) int {
-	flags := flag.NewFlagSet("vm-workflow", flag.ContinueOnError)
+	flags := flag.NewFlagSet("proxyma-client-vm-workflow", flag.ContinueOnError)
 	flags.SetOutput(io.Discard)
 	o := cliOptions{}
-	flags.StringVar(&o.db, "db", os.Getenv("VM_WORKFLOW_DB"), "workflow SQLite database")
+	flags.StringVar(&o.db, "db", os.Getenv("PROXYMA_CLIENT_VM_WORKFLOW_DB"), "workflow SQLite database")
 	flags.StringVar(&o.proxyConfig, "proxyma-config", "", "Proxyma client configuration")
 	flags.StringVar(&o.profile, "profile", "", "import profile")
 	flags.StringVar(&o.input, "input", "", "JSON or report input")

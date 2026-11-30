@@ -12,7 +12,7 @@ The Proxyma server and `proxyma-client` normally run on different machines:
   workstation where Codex or Claude Code runs.
 
 The standalone server installers remain server-only. Every GitHub release
-publishes the client binaries, the optional `vm-workflow` binaries, and
+publishes the client binaries, the optional `proxyma-client-vm-workflow` binaries, and
 `proxyma-client-harness.tar.gz` together so the client executable, workflow
 binary, instruction pack, schemas, and adapters can come from the same release.
 
@@ -29,9 +29,9 @@ artifacts:
 
 | Platform | AMD64 asset | ARM64 asset |
 |---|---|---|
-| Linux | `vm-workflow-linux-amd64` | `vm-workflow-linux-arm64` |
-| macOS | `vm-workflow-darwin-amd64` | `vm-workflow-darwin-arm64` |
-| Windows | `vm-workflow-windows-amd64.exe` | `vm-workflow-windows-arm64.exe` |
+| Linux | `proxyma-client-vm-workflow-linux-amd64` | `proxyma-client-vm-workflow-linux-arm64` |
+| macOS | `proxyma-client-vm-workflow-darwin-amd64` | `proxyma-client-vm-workflow-darwin-arm64` |
+| Windows | `proxyma-client-vm-workflow-windows-amd64.exe` | `proxyma-client-vm-workflow-windows-arm64.exe` |
 
 The POSIX installer requires `curl`, `tar`, `mktemp`, and either `sha256sum` or
 `shasum`. The Windows installer supports Windows PowerShell 5.1 and PowerShell
@@ -189,8 +189,8 @@ Both installers:
 
 1. Detect the native operating system and AMD64 or ARM64 architecture.
 2. Download that binary, `proxyma-client-harness.tar.gz`, and `SHA256SUMS` from
-   one release. With `--with-vm-workflow`/`-WithVMWorkflow`, they also download
-   the matching `vm-workflow` asset.
+   one release. With `--with-proxyma-client-vm-workflow`/`-WithProxymaClientVMWorkflow`, they also download
+   the matching `proxyma-client-vm-workflow` asset.
 3. Require exactly one valid checksum entry for each downloaded payload and
    verify every SHA-256 hash.
 4. Reject unsafe archive paths, links, special files, and unsafe install
@@ -206,16 +206,16 @@ The installers never request or create a signing key and never modify `PATH`.
 If the user-local binary directory is not already on `PATH`, follow the printed
 instruction and restart Codex or Claude Code so it inherits the new environment.
 
-By default, the client installers do not install `vm-workflow` or copy the
-optional workflow assets. When `--with-vm-workflow`/`-WithVMWorkflow` is used,
-the installer installs the matching `vm-workflow` executable beside
+By default, the client installers do not install `proxyma-client-vm-workflow` or copy the
+optional workflow assets. When `--with-proxyma-client-vm-workflow`/`-WithProxymaClientVMWorkflow` is used,
+the installer installs the matching `proxyma-client-vm-workflow` executable beside
 `proxyma-client` and copies the workflow assets into the project harness.
 The opt-in workflow components must come from the same release as the client
 executable and harness.
 
-### Install the optional `vm-workflow`
+### Install the optional `proxyma-client-vm-workflow`
 
-`vm-workflow` is useful when Hermes or another harness is managing recurring
+`proxyma-client-vm-workflow` is useful when Hermes or another harness is managing recurring
 CSV/XLSX vulnerability reports. It owns the workflow database, leases, plans,
 and audit state, while the existing Proxyma client configuration remains the
 source of Proxyma credentials and connectivity. The workflow database,
@@ -228,7 +228,7 @@ The installer can perform the complete opt-in installation. For example:
 bash ./install-proxyma-client.sh \
   --version v1.2.3 \
   --project-dir "$PROJECT_DIR" \
-  --with-vm-workflow
+  --with-proxyma-client-vm-workflow
 ```
 
 This installs the matching binary in the same directory as `proxyma-client`
@@ -240,22 +240,22 @@ the client executable and harness:
 
 ```bash
 version=v1.2.3
-asset=vm-workflow-linux-amd64
+asset=proxyma-client-vm-workflow-linux-amd64
 base="https://github.com/ascemama/proxyma/releases/download/$version"
 bin_dir="$HOME/.local/bin"
 mkdir -p "$bin_dir"
 curl -fL -o "$asset" "$base/$asset"
 curl -fL -o SHA256SUMS "$base/SHA256SUMS"
 grep "  $asset$" SHA256SUMS | sha256sum --check
-install -m 0755 "$asset" "$bin_dir/vm-workflow"
-vm-workflow version
+install -m 0755 "$asset" "$bin_dir/proxyma-client-vm-workflow"
+proxyma-client-vm-workflow version
 ```
 
 On Windows PowerShell:
 
 ```powershell
 $Version = "v1.2.3"
-$Asset = "vm-workflow-windows-amd64.exe"
+$Asset = "proxyma-client-vm-workflow-windows-amd64.exe"
 $Base = "https://github.com/ascemama/proxyma/releases/download/$Version"
 $BinDir = Join-Path $env:LOCALAPPDATA "Programs\Proxyma\bin"
 $Downloaded = Join-Path $PWD $Asset
@@ -266,8 +266,8 @@ Invoke-WebRequest "$Base/SHA256SUMS" -OutFile $Checksums
 $Expected = (Select-String -Path $Checksums -Pattern "  $([regex]::Escape($Asset))$").Line.Split(' ')[0]
 $Actual = (Get-FileHash $Downloaded -Algorithm SHA256).Hash.ToLowerInvariant()
 if ($Expected.ToLowerInvariant() -ne $Actual) { throw "SHA-256 verification failed" }
-Copy-Item $Downloaded (Join-Path $BinDir "vm-workflow.exe") -Force
-& (Join-Path $BinDir "vm-workflow.exe") version
+Copy-Item $Downloaded (Join-Path $BinDir "proxyma-client-vm-workflow.exe") -Force
+& (Join-Path $BinDir "proxyma-client-vm-workflow.exe") version
 ```
 
 Install the binary in the same user-local binary directory as
@@ -285,33 +285,33 @@ PROFILE="$PROJECT_DIR/harness/workflows/vulnerability-management/profiles/nessus
 PROXYMA_CONFIG="$PROJECT_DIR/harness/proxyma-client.json"
 sudo install -d -m 0750 "$(dirname "$VM_DB")"
 sudo chown "$USER":"$(id -gn)" "$(dirname "$VM_DB")"
-vm-workflow --db "$VM_DB" status
-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" doctor --check-proxyma
-vm-workflow --db "$VM_DB" import --profile "$PROFILE" --input /path/to/report.csv
-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" reconcile-access
+proxyma-client-vm-workflow --db "$VM_DB" status
+proxyma-client-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" doctor --check-proxyma
+proxyma-client-vm-workflow --db "$VM_DB" import --profile "$PROFILE" --input /path/to/report.csv
+proxyma-client-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" reconcile-access
 ```
 
 The optional workflow assets are included below
 `harness/workflows/vulnerability-management/` in the harness package, but the
 client installer does not copy them unless explicitly requested. To install
-them into the project harness, add `--with-vm-workflow` to the POSIX installer:
+them into the project harness, add `--with-proxyma-client-vm-workflow` to the POSIX installer:
 
 ```bash
 bash ./install-proxyma-client.sh \
   --harness-type generic \
   --skill-dir "$SKILL_DIR" \
   --project-dir "$PROJECT_DIR" \
-  --with-vm-workflow
+  --with-proxyma-client-vm-workflow
 ```
 
-On Windows PowerShell, use `-WithVMWorkflow`:
+On Windows PowerShell, use `-WithProxymaClientVMWorkflow`:
 
 ```powershell
 .\install-proxyma-client.ps1 `
   -HarnessType Generic `
   -SkillDir $SkillDir `
   -ProjectDir $ProjectDir `
-  -WithVMWorkflow
+  -WithProxymaClientVMWorkflow
 ```
 
 After this opt-in installation, review

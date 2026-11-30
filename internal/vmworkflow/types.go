@@ -3,7 +3,7 @@ package vmworkflow
 import "time"
 
 const (
-	SchemaVersion   = "1"
+	SchemaVersion   = "2"
 	ProtocolVersion = "1"
 )
 

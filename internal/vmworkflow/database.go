@@ -96,8 +96,11 @@ func (d *Database) migrate() error {
 	if err := d.DB.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&version); err != nil {
 		return fmt.Errorf("read workflow schema version: %w", err)
 	}
-	if version > 1 {
-		return fmt.Errorf("workflow database schema %d is newer than this vm-workflow binary", version)
+	if version == 1 {
+		return fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
+	}
+	if version > 2 {
+		return fmt.Errorf("workflow database schema %d is newer than this proxyma-client-vm-workflow binary", version)
 	}
 	if version == 0 {
 		contents, err := migrationFS.ReadFile("migrations/001_vulnerability_management.sql")
@@ -112,7 +115,7 @@ func (d *Database) migrate() error {
 			_ = tx.Rollback()
 			return fmt.Errorf("apply workflow migration: %w", err)
 		}
-		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (?, ?, ?)`, 1, "initial vulnerability-management schema", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (?, ?, ?)`, 2, "initial proxyma-client-vm-workflow schema", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 			_ = tx.Rollback()
 			return fmt.Errorf("record workflow migration: %w", err)
 		}

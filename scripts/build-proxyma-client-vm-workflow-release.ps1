@@ -14,13 +14,13 @@ if ([string]::IsNullOrWhiteSpace($Version)) { $Version = & git -C $Root describe
 if ([string]::IsNullOrWhiteSpace($Commit)) { $Commit = & git -C $Root rev-parse --short=7 HEAD }
 $extension = if ($TargetOS -eq "windows") { ".exe" } else { "" }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-$output = Join-Path $OutDir "vm-workflow-$TargetOS-$TargetArch$extension"
+$output = Join-Path $OutDir "proxyma-client-vm-workflow-$TargetOS-$TargetArch$extension"
 $oldOS, $oldArch, $oldCGO = $env:GOOS, $env:GOARCH, $env:CGO_ENABLED
 try {
     $env:GOOS = $TargetOS
     $env:GOARCH = $TargetArch
     $env:CGO_ENABLED = "0"
-    & go build -trimpath -ldflags "-s -w -X proxyma/internal/buildinfo.rawVersion=$Version -X proxyma/internal/buildinfo.rawCommit=$Commit" -o $output ./cmd/vm-workflow
+    & go build -trimpath -ldflags "-s -w -X proxyma/internal/buildinfo.rawVersion=$Version -X proxyma/internal/buildinfo.rawCommit=$Commit" -o $output ./cmd/proxyma-client-vm-workflow
     if ($LASTEXITCODE -ne 0) { throw "go build failed" }
 } finally {
     $env:GOOS = $oldOS

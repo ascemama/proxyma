@@ -60,13 +60,13 @@ create_release() {
   local binary_marker="$4"
   mkdir -p "$release_dir"
   printf '%s\n' "$binary_marker" >"$release_dir/proxyma-client-$os-$arch"
-  printf '#!/usr/bin/env bash\nif [[ "${1:-}" == version ]]; then printf "%s\\n" vm-workflow-test; exit 0; fi\nexit 1\n' >"$release_dir/vm-workflow-$os-$arch"
-  chmod 0755 "$release_dir/vm-workflow-$os-$arch"
+  printf '#!/usr/bin/env bash\nif [[ "${1:-}" == version ]]; then printf "%s\\n" proxyma-client-vm-workflow-test; exit 0; fi\nexit 1\n' >"$release_dir/proxyma-client-vm-workflow-$os-$arch"
+  chmod 0755 "$release_dir/proxyma-client-vm-workflow-$os-$arch"
   create_harness_archive "$release_dir/proxyma-client-harness.tar.gz" "$binary_marker"
   {
     printf '%s  %s\n' "$(hash_file "$release_dir/proxyma-client-$os-$arch")" "proxyma-client-$os-$arch"
     printf '%s  %s\n' "$(hash_file "$release_dir/proxyma-client-harness.tar.gz")" "proxyma-client-harness.tar.gz"
-    printf '%s  %s\n' "$(hash_file "$release_dir/vm-workflow-$os-$arch")" "vm-workflow-$os-$arch"
+    printf '%s  %s\n' "$(hash_file "$release_dir/proxyma-client-vm-workflow-$os-$arch")" "proxyma-client-vm-workflow-$os-$arch"
   } >"$release_dir/SHA256SUMS"
 }
 
@@ -86,7 +86,7 @@ OUTPUT="$(
 
 [[ "$PATH" == "$ORIGINAL_PATH" ]] || fail "installer changed PATH"
 grep -Fx 'first' "$BIN_DIR/proxyma-client" >/dev/null || fail "wrong binary was installed"
-[[ ! -e "$BIN_DIR/vm-workflow" ]] || fail "vm-workflow was installed without opt-in"
+[[ ! -e "$BIN_DIR/proxyma-client-vm-workflow" ]] || fail "proxyma-client-vm-workflow was installed without opt-in"
 grep -Fx 'first' "$PROJECT_DIR/harness/instruction-pack/proxyma-harness.md" >/dev/null || fail "harness was not installed"
 grep -Fx 'first' "$PROJECT_DIR/.agents/skills/proxyma-harness/SKILL.md" >/dev/null || fail "Codex adapter was not installed"
 [[ ! -e "$PROJECT_DIR/.claude/skills/proxyma-harness" ]] || fail "Claude adapter was installed during Codex install"
@@ -115,14 +115,14 @@ grep -Fx 'second' "$PROJECT_DIR/harness/instruction-pack/proxyma-harness.md" >/d
 VM_PROJECT="$TEST_ROOT/vm project"
 mkdir -p "$VM_PROJECT"
 PROXYMA_RELEASE_BASE_URL="$TEST_BASE_URL" PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
-  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-vm-workflow \
+  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-proxyma-client-vm-workflow \
     --project-dir "$VM_PROJECT" --bin-dir "$TEST_ROOT/vm-bin" >/dev/null
-grep -F "$TEST_ROOT/vm-bin/vm-workflow" "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "opt-in workflow prompt was not rendered"
+grep -F "$TEST_ROOT/vm-bin/proxyma-client-vm-workflow" "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "opt-in workflow prompt was not rendered"
 grep -F '/var/lib/proxyma-client-vulnerability-management/workflow.sqlite' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow database path was not rendered"
 grep -F "$VM_PROJECT/harness/proxyma-client.json" "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "Proxyma configuration path was not rendered"
-grep -F '__VM_WORKFLOW_WORKER_ID__' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "worker marker was not preserved"
-if grep -E '__VM_WORKFLOW_(BIN|DB|PROXYMA_CONFIG)__' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then fail "static prompt placeholder remained"; fi
-"$TEST_ROOT/vm-bin/vm-workflow" version >/dev/null || fail "installed vm-workflow failed version check"
+grep -F '__PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID__' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "worker marker was not preserved"
+if grep -E '__PROXYMA_CLIENT_VM_WORKFLOW_(BIN|DB|PROXYMA_CONFIG)__' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then fail "static prompt placeholder remained"; fi
+"$TEST_ROOT/vm-bin/proxyma-client-vm-workflow" version >/dev/null || fail "installed proxyma-client-vm-workflow failed version check"
 printf 'local-workflow\n' >"$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md"
 printf 'custom-cron\n' >"$VM_PROJECT/harness/workflows/vulnerability-management/cron"
 PROXYMA_RELEASE_BASE_URL="$TEST_BASE_URL" PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
@@ -131,11 +131,11 @@ PROXYMA_RELEASE_BASE_URL="$TEST_BASE_URL" PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT
 grep -Fx 'local-workflow' "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "unflagged reinstall modified workflow assets"
 grep -Fx 'custom-cron' "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null || fail "unflagged reinstall modified configured workflow cron"
 PROXYMA_RELEASE_BASE_URL="$TEST_BASE_URL" PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
-  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-vm-workflow \
+  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-proxyma-client-vm-workflow \
     --project-dir "$VM_PROJECT" --bin-dir "$TEST_ROOT/vm-bin" >/dev/null
-grep -F "$TEST_ROOT/vm-bin/vm-workflow" "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "flagged reinstall did not refresh configured workflow prompt"
+grep -F "$TEST_ROOT/vm-bin/proxyma-client-vm-workflow" "$VM_PROJECT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "flagged reinstall did not refresh configured workflow prompt"
 grep -F "PROJECT_DIR=$(printf '%q' "$VM_PROJECT")" "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null || fail "configured workflow cron omitted project directory"
-grep -F "VM_WORKFLOW_BIN=$(printf '%q' "$TEST_ROOT/vm-bin/vm-workflow")" "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null || fail "configured workflow cron omitted vm-workflow path"
+grep -F "PROXYMA_CLIENT_VM_WORKFLOW_BIN=$(printf '%q' "$TEST_ROOT/vm-bin/proxyma-client-vm-workflow")" "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null || fail "configured workflow cron omitted proxyma-client-vm-workflow path"
 grep -F '__PROJECT_DIR__' "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null && fail "configured workflow cron contains unresolved project placeholder"
 grep -F '/srv/' "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null && fail "configured workflow cron contains obsolete /srv path"
 if grep -n '\\$' "$VM_PROJECT/harness/workflows/vulnerability-management/cron" >/dev/null; then
@@ -146,7 +146,7 @@ fi
 mkdir -p "$TEST_ROOT/vm-link-project" "$TEST_ROOT/vm-link-target"
 ln -s "$TEST_ROOT/vm-link-target" "$TEST_ROOT/vm-link-project/harness"
 if PROXYMA_RELEASE_BASE_URL="$TEST_BASE_URL" PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
-  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-vm-workflow \
+  bash "$ROOT/scripts/install-proxyma-client.sh" --version v1.2.3 --with-proxyma-client-vm-workflow \
     --project-dir "$TEST_ROOT/vm-link-project" --bin-dir "$TEST_ROOT/vm-link-bin" >/dev/null 2>&1; then
   fail "workflow install accepted symbolic-link harness target"
 fi
@@ -248,16 +248,16 @@ if PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
   bash "$ROOT/scripts/install-proxyma-client.sh" \
     --binary "$EXACT_DIR/proxyma-client-linux-amd64" \
     --harness "$EXACT_DIR/proxyma-client-harness.tar.gz" \
-    --with-vm-workflow --project-dir "$LOCAL_PROJECT" --bin-dir "$LOCAL_BIN" >/dev/null 2>&1; then
-  fail "local workflow install accepted a missing vm-workflow path"
+    --with-proxyma-client-vm-workflow --project-dir "$LOCAL_PROJECT" --bin-dir "$LOCAL_BIN" >/dev/null 2>&1; then
+  fail "local workflow install accepted a missing proxyma-client-vm-workflow path"
 fi
 PROXYMA_CLIENT_OS=linux PROXYMA_CLIENT_ARCH=amd64 \
   bash "$ROOT/scripts/install-proxyma-client.sh" \
     --binary "$EXACT_DIR/proxyma-client-linux-amd64" \
     --harness "$EXACT_DIR/proxyma-client-harness.tar.gz" \
-    --vm-workflow "$EXACT_DIR/vm-workflow-linux-amd64" \
-    --with-vm-workflow --project-dir "$LOCAL_PROJECT" --bin-dir "$LOCAL_BIN" >/dev/null
-test -x "$LOCAL_BIN/vm-workflow" || fail "local vm-workflow was not installed"
+    --proxyma-client-vm-workflow "$EXACT_DIR/proxyma-client-vm-workflow-linux-amd64" \
+    --with-proxyma-client-vm-workflow --project-dir "$LOCAL_PROJECT" --bin-dir "$LOCAL_BIN" >/dev/null
+test -x "$LOCAL_BIN/proxyma-client-vm-workflow" || fail "local proxyma-client-vm-workflow was not installed"
 
 BAD_DIR="$TEST_ROOT/releases/download/v1.2.4"
 create_release "$BAD_DIR" linux amd64 bad

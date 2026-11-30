@@ -117,30 +117,30 @@ POSIX shell script):
 
 The package includes the optional vulnerability-management assets under
 `harness/workflows/vulnerability-management/`. The client installer does not
-copy those assets unless explicitly requested with `--with-vm-workflow` (or
-`-WithVMWorkflow` on Windows). It does not include workflow databases,
+copy those assets unless explicitly requested with `--with-proxyma-client-vm-workflow` (or
+`-WithProxymaClientVMWorkflow` on Windows). It does not include workflow databases,
 downloaded reports, Proxyma credentials, or client task state.
 
-## Build the optional `vm-workflow` executable
+## Build the optional `proxyma-client-vm-workflow` executable
 
-`vm-workflow` is a separate optional companion to `proxyma-client`. Build it
+`proxyma-client-vm-workflow` is a separate optional companion to `proxyma-client`. Build it
 from the same checkout and revision as the client and harness so their release
 metadata and workflow contract stay aligned.
 
 Linux or macOS:
 
 ```bash
-OUT_DIR="$PWD/dist" bash ./scripts/build-vm-workflow-release.sh
+OUT_DIR="$PWD/dist" bash ./scripts/build-proxyma-client-vm-workflow-release.sh
 ```
 
 Windows PowerShell:
 
 ```powershell
-.\scripts\build-vm-workflow-release.ps1 -OutDir .\dist
+.\scripts\build-proxyma-client-vm-workflow-release.ps1 -OutDir .\dist
 ```
 
-The expected local output is `dist/vm-workflow-linux-amd64`,
-`dist/vm-workflow-darwin-arm64`, or the matching `windows`/architecture name.
+The expected local output is `dist/proxyma-client-vm-workflow-linux-amd64`,
+`dist/proxyma-client-vm-workflow-darwin-arm64`, or the matching `windows`/architecture name.
 The scripts also accept `GOOS`, `GOARCH`, `PROXYMA_VERSION`, and
 `PROXYMA_COMMIT` for cross-platform or reproducible builds.
 
@@ -158,9 +158,9 @@ build checkout.
 
 Choose one of the following installation paths before running the installer.
 The first path installs only `proxyma-client`; the second path installs the
-optional `vm-workflow` executable and vulnerability-management assets as well.
+optional `proxyma-client-vm-workflow` executable and vulnerability-management assets as well.
 
-### Install without `vm-workflow`
+### Install without `proxyma-client-vm-workflow`
 
 Linux or macOS:
 
@@ -221,10 +221,10 @@ $SkillDir = Join-Path $HOME ".hermes\skills"
   -BinDir $BinDir
 ```
 
-### Install with `vm-workflow`
+### Install with `proxyma-client-vm-workflow`
 
 Choose this path when the project will use the vulnerability-management
-workflow. It installs the matching `vm-workflow` executable beside
+workflow. It installs the matching `proxyma-client-vm-workflow` executable beside
 `proxyma-client` and copies the workflow assets into
 `$PROJECT_DIR/harness/workflows/vulnerability-management/`. POSIX:
 
@@ -233,16 +233,16 @@ PROJECT_DIR="$PWD"                         # change this when needed
 BIN_DIR="$HOME/.local/bin"
 ASSET="dist/proxyma-client-$(go env GOOS)-$(go env GOARCH)"
 SKILL_DIR="$HOME/.hermes/skills"
-VM_WORKFLOW_ASSET="dist/vm-workflow-$(go env GOOS)-$(go env GOARCH)"
+PROXYMA_CLIENT_VM_WORKFLOW_ASSET="dist/proxyma-client-vm-workflow-$(go env GOOS)-$(go env GOARCH)"
 
 bash ./scripts/install-proxyma-client.sh \
   --binary "$ASSET" \
   --harness "$PWD/dist/proxyma-client-harness.tar.gz" \
-  --vm-workflow "$VM_WORKFLOW_ASSET" \
+  --proxyma-client-vm-workflow "$PROXYMA_CLIENT_VM_WORKFLOW_ASSET" \
   --harness-type generic \
   --skill-dir "$SKILL_DIR" \
   --project-dir "$PROJECT_DIR" \
-  --with-vm-workflow
+  --with-proxyma-client-vm-workflow
 ```
 
 Windows PowerShell:
@@ -252,19 +252,19 @@ $ProjectDir = (Get-Location).Path       # change this when needed
 $BinDir = Join-Path $env:LOCALAPPDATA "Programs\Proxyma\bin"
 $Asset = ".\dist\proxyma-client-$(& go env GOOS)-$(& go env GOARCH).exe"
 $SkillDir = Join-Path $HOME ".hermes\skills"
-$VmAsset = ".\dist\vm-workflow-$(& go env GOOS)-$(& go env GOARCH).exe"
+$VmAsset = ".\dist\proxyma-client-vm-workflow-$(& go env GOOS)-$(& go env GOARCH).exe"
 
 .\scripts\install-proxyma-client.ps1 `
   -Binary $Asset `
   -Harness ".\dist\proxyma-client-harness.tar.gz" `
-  -VMWorkflow $VmAsset `
+  -ProxymaClientVMWorkflow $VmAsset `
   -HarnessType Generic `
   -SkillDir $SkillDir `
   -ProjectDir $ProjectDir `
-  -WithVMWorkflow
+  -WithProxymaClientVMWorkflow
 ```
 
-The installer places `vm-workflow` in the same binary directory as
+The installer places `proxyma-client-vm-workflow` in the same binary directory as
 `proxyma-client` when the opt-in flag is used. The source installation does not modify `PATH`. Add `$HOME/.local/bin` on
 Linux or macOS, or `%LOCALAPPDATA%\Programs\Proxyma\bin` on Windows, to
 `PATH`, then open a new terminal and restart Codex or Claude Code.
@@ -273,16 +273,16 @@ If the workflow was not installed through the opt-in installer, it can still
 be installed manually in the same binary directory as the client. Linux or macOS:
 
 ```bash
-install -m 0755 "dist/vm-workflow-$(go env GOOS)-$(go env GOARCH)" \
-  "$HOME/.local/bin/vm-workflow"
-vm-workflow version
+install -m 0755 "dist/proxyma-client-vm-workflow-$(go env GOOS)-$(go env GOARCH)" \
+  "$HOME/.local/bin/proxyma-client-vm-workflow"
+proxyma-client-vm-workflow version
 ```
 
 Windows PowerShell:
 
 ```powershell
-$VmAsset = ".\dist\vm-workflow-$(& go env GOOS)-$(& go env GOARCH).exe"
-$VmPath = Join-Path $env:LOCALAPPDATA "Programs\Proxyma\bin\vm-workflow.exe"
+$VmAsset = ".\dist\proxyma-client-vm-workflow-$(& go env GOOS)-$(& go env GOARCH).exe"
+$VmPath = Join-Path $env:LOCALAPPDATA "Programs\Proxyma\bin\proxyma-client-vm-workflow.exe"
 Copy-Item $VmAsset $VmPath -Force
 & $VmPath version
 ```
@@ -297,9 +297,9 @@ PROFILE="$PROJECT_DIR/harness/workflows/vulnerability-management/profiles/nessus
 PROXYMA_CONFIG="$PROJECT_DIR/harness/proxyma-client.json"
 sudo install -d -m 0750 "$(dirname "$VM_DB")"
 sudo chown "$USER":"$(id -gn)" "$(dirname "$VM_DB")"
-vm-workflow --db "$VM_DB" status
-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" doctor --check-proxyma
-vm-workflow --db "$VM_DB" import --profile "$PROFILE" --input /path/to/report.csv
+proxyma-client-vm-workflow --db "$VM_DB" status
+proxyma-client-vm-workflow --db "$VM_DB" --proxyma-config "$PROXYMA_CONFIG" doctor --check-proxyma
+proxyma-client-vm-workflow --db "$VM_DB" import --profile "$PROFILE" --input /path/to/report.csv
 ```
 
 See the [workflow README](../harness/workflows/vulnerability-management/README.md),
@@ -340,17 +340,17 @@ PROJECT_DIR="$PWD"
 BIN_DIR="$HOME/.local/bin"
 
 rm -f "$BIN_DIR/proxyma-client"
-rm -f "$BIN_DIR/vm-workflow"
+rm -f "$BIN_DIR/proxyma-client-vm-workflow"
 ```
 
 For a Windows PowerShell installation:
 
 ```powershell
 Remove-Item -LiteralPath (Join-Path $BinDir "proxyma-client.exe") -Force
-Remove-Item -LiteralPath (Join-Path $BinDir "vm-workflow.exe") -Force
+Remove-Item -LiteralPath (Join-Path $BinDir "proxyma-client-vm-workflow.exe") -Force
 ```
 
-The `vm-workflow` removal is needed only when the optional workflow was
+The `proxyma-client-vm-workflow` removal is needed only when the optional workflow was
 installed. Removing these binaries does not remove the source checkout,
 `dist/` build artifacts, the project harness, the workflow database, downloaded
 reports, backups, Proxyma credentials, or Proxyma client state. Remove the

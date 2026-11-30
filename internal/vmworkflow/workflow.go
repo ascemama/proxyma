@@ -216,7 +216,7 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 	if s.Proxy == nil {
 		return nil, cliErr("proxyma_unavailable", "Proxyma integration is not configured", true)
 	}
-	envelope, err := s.Proxy.Submit(ctx, clientcli.SubmitInput{UserGoal: input.Reasoning, Target: target, Payload: input.Payload, Reasoning: input.Reasoning, HarnessName: "vm-workflow", Metadata: map[string]any{"vm_workflow_operation_id": operationID, "finding_key": input.FindingKey, "step_id": input.StepID}})
+	envelope, err := s.Proxy.Submit(ctx, clientcli.SubmitInput{UserGoal: input.Reasoning, Target: target, Payload: input.Payload, Reasoning: input.Reasoning, HarnessName: "proxyma-client-vm-workflow", Metadata: map[string]any{"proxyma_client_vm_workflow_operation_id": operationID, "finding_key": input.FindingKey, "step_id": input.StepID}})
 	if err != nil {
 		code, retryable := proxymaError(err)
 		status := "failed"
@@ -277,7 +277,7 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) {
 	for _, operation := range task.Operations {
 		var workflowID string
 		if operation.Metadata != nil {
-			if value, ok := operation.Metadata["vm_workflow_operation_id"].(string); ok {
+			if value, ok := operation.Metadata["proxyma_client_vm_workflow_operation_id"].(string); ok {
 				workflowID = value
 			}
 		}

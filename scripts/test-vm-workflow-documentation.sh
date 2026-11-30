@@ -17,12 +17,12 @@ fail() {
 }
 
 assets=(
-  vm-workflow-linux-amd64
-  vm-workflow-linux-arm64
-  vm-workflow-darwin-amd64
-  vm-workflow-darwin-arm64
-  vm-workflow-windows-amd64.exe
-  vm-workflow-windows-arm64.exe
+  proxyma-client-vm-workflow-linux-amd64
+  proxyma-client-vm-workflow-linux-arm64
+  proxyma-client-vm-workflow-darwin-amd64
+  proxyma-client-vm-workflow-darwin-arm64
+  proxyma-client-vm-workflow-windows-amd64.exe
+  proxyma-client-vm-workflow-windows-arm64.exe
 )
 
 for file in "$release_doc" "$source_doc" "$testing_doc" "$workflow" "$workflow_doc" "$cron_example" "$worker_launcher" "$prompt_configurator"; do
@@ -34,8 +34,8 @@ for asset in "${assets[@]}"; do
   grep -F "$asset" "$workflow" >/dev/null || fail "release workflow omits $asset"
 done
 
-grep -F 'scripts/build-vm-workflow-release.sh' "$source_doc" >/dev/null || fail "source guide omits POSIX build command"
-grep -F 'scripts\build-vm-workflow-release.ps1' "$source_doc" >/dev/null || fail "source guide omits PowerShell build command"
+grep -F 'scripts/build-proxyma-client-vm-workflow-release.sh' "$source_doc" >/dev/null || fail "source guide omits POSIX build command"
+grep -F 'scripts\build-proxyma-client-vm-workflow-release.ps1' "$source_doc" >/dev/null || fail "source guide omits PowerShell build command"
 grep -F 'vulnerability-management/README.md' "$release_doc" >/dev/null || fail "release guide omits workflow README link"
 grep -F 'vulnerability-management/prompt.md' "$release_doc" >/dev/null || fail "release guide omits workflow prompt link"
 grep -F 'vulnerability-management/cron.example' "$release_doc" >/dev/null || fail "release guide omits cron example link"
@@ -44,10 +44,10 @@ grep -F 'vulnerability-management/README.md' "$source_doc" >/dev/null || fail "s
 grep -F 'vulnerability-management-workflow.md' "$source_doc" >/dev/null || fail "source guide omits workflow documentation link"
 grep -F 'vulnerability-management-workflow.md#install-and-enable-the-workflow' "$release_doc" >/dev/null || fail "release guide omits workflow installation link"
 grep -F 'vulnerability-management-workflow.md#install-and-enable-the-workflow' "$source_doc" >/dev/null || fail "source guide omits workflow installation link"
-grep -F -- '--with-vm-workflow' "$release_doc" >/dev/null || fail "release guide omits POSIX workflow opt-in flag"
-grep -F -- '-WithVMWorkflow' "$release_doc" >/dev/null || fail "release guide omits PowerShell workflow opt-in flag"
-grep -F -- '--with-vm-workflow' "$source_doc" >/dev/null || fail "source guide omits POSIX workflow opt-in flag"
-grep -F -- '-WithVMWorkflow' "$source_doc" >/dev/null || fail "source guide omits PowerShell workflow opt-in flag"
+grep -F -- '--with-proxyma-client-vm-workflow' "$release_doc" >/dev/null || fail "release guide omits POSIX workflow opt-in flag"
+grep -F -- '-WithProxymaClientVMWorkflow' "$release_doc" >/dev/null || fail "release guide omits PowerShell workflow opt-in flag"
+grep -F -- '--with-proxyma-client-vm-workflow' "$source_doc" >/dev/null || fail "source guide omits POSIX workflow opt-in flag"
+grep -F -- '-WithProxymaClientVMWorkflow' "$source_doc" >/dev/null || fail "source guide omits PowerShell workflow opt-in flag"
 for doc in "$release_doc" "$source_doc"; do
   grep -F '/var/lib/proxyma-client-vulnerability-management/workflow.sqlite' "$doc" >/dev/null || fail "installation guide omits canonical workflow database path: $doc"
   if grep -F '$HOME/.local/state/proxyma-vulnerability-management/workflow.sqlite' "$doc" >/dev/null; then
@@ -59,41 +59,41 @@ source_project_line=$(awk -v db_line="$source_db_line" '/PROJECT_DIR="\$PWD"/ &&
 [[ -n "$source_project_line" && -n "$source_db_line" && "$source_project_line" -lt "$source_db_line" ]] \
   || fail "source guide must define PROJECT_DIR before the workflow database and derived paths"
 grep -F 'SHA256SUMS' "$testing_doc" >/dev/null || fail "release testing guide omits checksum coverage"
-grep -F 'vm-workflow version' "$testing_doc" >/dev/null || fail "release testing guide omits workflow smoke check"
+grep -F 'proxyma-client-vm-workflow version' "$testing_doc" >/dev/null || fail "release testing guide omits workflow smoke check"
 
-grep -F 'By default, the client installers do not install `vm-workflow`' "$release_doc" >/dev/null || fail "release guide does not document default opt-in behavior"
+grep -F 'By default, the client installers do not install `proxyma-client-vm-workflow`' "$release_doc" >/dev/null || fail "release guide does not document default opt-in behavior"
 grep -F 'client installer does not' "$source_doc" >/dev/null || fail "source guide does not document default opt-in behavior"
-grep -F -- '--vm-workflow' "$source_doc" >/dev/null || fail "source guide omits local vm-workflow installer argument"
-grep -F -- '-VMWorkflow' "$source_doc" >/dev/null || fail "source guide omits PowerShell vm-workflow argument"
-grep -F '### Install without `vm-workflow`' "$source_doc" >/dev/null || fail "source guide omits client-only installation subsection"
-grep -F '### Install with `vm-workflow`' "$source_doc" >/dev/null || fail "source guide omits workflow installation subsection"
+grep -F -- '--proxyma-client-vm-workflow' "$source_doc" >/dev/null || fail "source guide omits local proxyma-client-vm-workflow installer argument"
+grep -F -- '-ProxymaClientVMWorkflow' "$source_doc" >/dev/null || fail "source guide omits PowerShell proxyma-client-vm-workflow argument"
+grep -F '### Install without `proxyma-client-vm-workflow`' "$source_doc" >/dev/null || fail "source guide omits client-only installation subsection"
+grep -F '### Install with `proxyma-client-vm-workflow`' "$source_doc" >/dev/null || fail "source guide omits workflow installation subsection"
 grep -F 'same directory as `proxyma-client`' "$release_doc" >/dev/null || fail "release guide omits shared binary directory"
 grep -F 'same binary directory as' "$source_doc" >/dev/null || fail "source guide omits shared binary directory"
 grep -F '## Remove the source installation' "$source_doc" >/dev/null || fail "source guide omits source uninstallation heading"
 grep -F 'rm -f "$BIN_DIR/proxyma-client"' "$source_doc" >/dev/null || fail "source guide omits POSIX proxyma-client removal command"
-grep -F 'rm -f "$BIN_DIR/vm-workflow"' "$source_doc" >/dev/null || fail "source guide omits POSIX vm-workflow removal command"
+grep -F 'rm -f "$BIN_DIR/proxyma-client-vm-workflow"' "$source_doc" >/dev/null || fail "source guide omits POSIX proxyma-client-vm-workflow removal command"
 grep -F 'Join-Path $BinDir "proxyma-client.exe"' "$source_doc" >/dev/null || fail "source guide omits PowerShell proxyma-client removal command"
-grep -F 'Join-Path $BinDir "vm-workflow.exe"' "$source_doc" >/dev/null || fail "source guide omits PowerShell vm-workflow removal command"
+grep -F 'Join-Path $BinDir "proxyma-client-vm-workflow.exe"' "$source_doc" >/dev/null || fail "source guide omits PowerShell proxyma-client-vm-workflow removal command"
 grep -F "workflow's cron entries or Windows Task Scheduler jobs" "$source_doc" >/dev/null || fail "source guide omits scheduled-job shutdown guidance"
 grep -F 'preserve `workflow.sqlite`, reports, backups' "$source_doc" >/dev/null || fail "source guide omits workflow-state preservation guidance"
 grep -F 'vulnerability-management-workflow.md#5-uninstall' "$source_doc" >/dev/null || fail "source guide omits workflow uninstallation link"
 grep -F '**Safe cleanup:**' "$source_doc" >/dev/null || fail "source guide omits safe cleanup choice"
 grep -F '**Complete workflow purge:**' "$source_doc" >/dev/null || fail "source guide omits complete purge choice"
 
-grep -F 'VM_WORKFLOW_STATE_DIR="${VM_WORKFLOW_STATE_DIR:-/var/lib/proxyma-client-vulnerability-management}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits canonical workflow state directory"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_STATE_DIR="${PROXYMA_CLIENT_VM_WORKFLOW_STATE_DIR:-/var/lib/proxyma-client-vulnerability-management}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits canonical workflow state directory"
 grep -F 'PROJECT_DIR="${PROJECT_DIR:?Set PROJECT_DIR to the Proxyma project directory}"' "$workflow_doc" >/dev/null || fail "workflow documentation does not mark PROJECT_DIR as required"
 grep -F '### POSIX/Linux/macOS shell setup' "$workflow_doc" >/dev/null || fail "workflow documentation omits POSIX environment setup heading"
 grep -F '`export` makes each variable available to child processes' "$workflow_doc" >/dev/null || fail "workflow documentation does not explain export"
-grep -F 'source installation: `$HOME/.local/bin/vm-workflow`' "$workflow_doc" >/dev/null || fail "workflow documentation omits source binary location"
-grep -F 'release installation: `$HOME/.local/bin/vm-workflow`' "$workflow_doc" >/dev/null || fail "workflow documentation omits release binary location"
-grep -F 'export VM_WORKFLOW_BIN="${VM_WORKFLOW_BIN:-$HOME/.local/bin/vm-workflow}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits the default workflow binary path"
-grep -F 'export VM_WORKFLOW_REPORT="${VM_WORKFLOW_REPORT:?Set VM_WORKFLOW_REPORT to the downloaded CSV or XLSX report path}"' "$workflow_doc" >/dev/null || fail "workflow documentation does not require the report path"
+grep -F 'source installation: `$HOME/.local/bin/proxyma-client-vm-workflow`' "$workflow_doc" >/dev/null || fail "workflow documentation omits source binary location"
+grep -F 'release installation: `$HOME/.local/bin/proxyma-client-vm-workflow`' "$workflow_doc" >/dev/null || fail "workflow documentation omits release binary location"
+grep -F 'export PROXYMA_CLIENT_VM_WORKFLOW_BIN="${PROXYMA_CLIENT_VM_WORKFLOW_BIN:-$HOME/.local/bin/proxyma-client-vm-workflow}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits the default workflow binary path"
+grep -F 'export PROXYMA_CLIENT_VM_WORKFLOW_REPORT="${PROXYMA_CLIENT_VM_WORKFLOW_REPORT:?Set PROXYMA_CLIENT_VM_WORKFLOW_REPORT to the downloaded CSV or XLSX report path}"' "$workflow_doc" >/dev/null || fail "workflow documentation does not require the report path"
 grep -F 'latest.csv' "$workflow_doc" >/dev/null || fail "workflow documentation does not explain report filename configuration"
-grep -F 'export VM_WORKFLOW_REPORT="$VM_WORKFLOW_INCOMING_DIR/Weekly - SecNet Vulnerabilities_20261116.csv"' "$workflow_doc" >/dev/null || fail "workflow documentation omits a report path example"
+grep -F 'export PROXYMA_CLIENT_VM_WORKFLOW_REPORT="$PROXYMA_CLIENT_VM_WORKFLOW_INCOMING_DIR/Weekly - SecNet Vulnerabilities_20261116.csv"' "$workflow_doc" >/dev/null || fail "workflow documentation omits a report path example"
 grep -F '### Windows PowerShell setup' "$workflow_doc" >/dev/null || fail "workflow documentation omits PowerShell environment setup heading"
-grep -F '$env:VM_WORKFLOW_BIN' "$workflow_doc" >/dev/null || fail "workflow documentation omits PowerShell environment variables"
-grep -F 'VM_WORKFLOW_DB="${VM_WORKFLOW_DB:-$VM_WORKFLOW_STATE_DIR/workflow.sqlite}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits database path derived from workflow state directory"
-grep -F 'VM_WORKFLOW_PROFILE' "$workflow_doc" >/dev/null || fail "workflow documentation omits profile configuration"
+grep -F '$env:PROXYMA_CLIENT_VM_WORKFLOW_BIN' "$workflow_doc" >/dev/null || fail "workflow documentation omits PowerShell environment variables"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_DB="${PROXYMA_CLIENT_VM_WORKFLOW_DB:-$PROXYMA_CLIENT_VM_WORKFLOW_STATE_DIR/workflow.sqlite}"' "$workflow_doc" >/dev/null || fail "workflow documentation omits database path derived from workflow state directory"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_PROFILE' "$workflow_doc" >/dev/null || fail "workflow documentation omits profile configuration"
 grep -F 'another vulnerability scanner' "$workflow_doc" >/dev/null || fail "workflow documentation omits alternate scanner profile guidance"
 grep -F '/var/lib/proxyma-client-vulnerability-management/workflow.sqlite' "$cron_example" >/dev/null || fail "cron example omits canonical database path"
 grep -F '/run/proxyma-client-vulnerability-management-report.lock' "$cron_example" >/dev/null || fail "cron example omits report lock path"
@@ -126,12 +126,12 @@ grep -F 'prompt.md' "$workflow_doc" >/dev/null || fail "workflow documentation o
 grep -F 'Safe uninstall' "$workflow_doc" >/dev/null || fail "workflow documentation omits safe uninstall"
 grep -F 'Complete purge' "$workflow_doc" >/dev/null || fail "workflow documentation omits complete purge"
 grep -F 'preserve the database' "$workflow_doc" >/dev/null || fail "workflow documentation omits uninstall data preservation"
-grep -F 'VM_WORKFLOW_BIN' "$worker_launcher" >/dev/null || fail "worker launcher omits binary contract"
-grep -F ': "${VM_WORKFLOW_BIN:=${HOME}/.local/bin/vm-workflow}"' "$worker_launcher" >/dev/null || fail "worker launcher default does not match installer binary location"
-grep -F 'VM_WORKFLOW_DB' "$worker_launcher" >/dev/null || fail "worker launcher omits database contract"
-grep -F 'VM_WORKFLOW_PROXYMA_CONFIG' "$worker_launcher" >/dev/null || fail "worker launcher omits Proxyma config contract"
-grep -F 'VM_WORKFLOW_WORKER_ID' "$worker_launcher" >/dev/null || fail "worker launcher omits worker ID contract"
-grep -F -- '--in "$VM_WORKFLOW_PROJECT_DIR"' "$worker_launcher" >/dev/null || fail "worker launcher omits Hermes working-directory option"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_BIN' "$worker_launcher" >/dev/null || fail "worker launcher omits binary contract"
+grep -F ': "${PROXYMA_CLIENT_VM_WORKFLOW_BIN:=${HOME}/.local/bin/proxyma-client-vm-workflow}"' "$worker_launcher" >/dev/null || fail "worker launcher default does not match installer binary location"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_DB' "$worker_launcher" >/dev/null || fail "worker launcher omits database contract"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_PROXYMA_CONFIG' "$worker_launcher" >/dev/null || fail "worker launcher omits Proxyma config contract"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID' "$worker_launcher" >/dev/null || fail "worker launcher omits worker ID contract"
+grep -F -- '--in "$PROXYMA_CLIENT_VM_WORKFLOW_PROJECT_DIR"' "$worker_launcher" >/dev/null || fail "worker launcher omits Hermes working-directory option"
 grep -F 'chat' "$worker_launcher" >/dev/null || fail "worker launcher omits Hermes chat command"
 grep -F -- '--query-file "$TEMP_PROMPT"' "$worker_launcher" >/dev/null || fail "worker launcher omits temporary Hermes query-file option"
 grep -F -- '--oneshot' "$worker_launcher" >/dev/null || fail "worker launcher omits Hermes one-shot option"
@@ -145,25 +145,25 @@ grep -F 'PROJECT_DIR=__PROJECT_DIR__' "$cron_example" >/dev/null || fail "cron e
 if grep -F '/srv/' "$cron_example" "$worker_launcher" "$workflow_doc" >/dev/null; then
   fail "workflow assets or documentation contain obsolete /srv paths"
 fi
-grep -F 'VM_WORKFLOW_LAUNCHER' "$cron_example" >/dev/null || fail "cron example omits launcher path"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_LAUNCHER' "$cron_example" >/dev/null || fail "cron example omits launcher path"
 if grep -n '\\$' "$cron_example" >/dev/null; then
   fail "cron example contains a physical-line continuation"
 fi
 [[ "$(grep -Ec '^(0 2|15 2|\*/5)' "$cron_example")" -eq 3 ]] || fail "cron example does not contain three single-line scheduled entries"
-grep -F 'VM_WORKFLOW_WORKER_ID' "$workflow_doc" >/dev/null || fail "workflow documentation omits worker ID contract"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID' "$workflow_doc" >/dev/null || fail "workflow documentation omits worker ID contract"
 grep -F 'generates the' "$workflow_doc" >/dev/null || fail "workflow documentation omits configured cron output"
 grep -F 'installer does not modify the active' "$workflow_doc" >/dev/null || fail "workflow documentation omits crontab safety"
-grep -F 'VM_WORKFLOW_WORKER_ID' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker ID contract"
+grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker ID contract"
 if grep -F 'required_environment_variables:' "$ROOT/harness/generic/skills/proxyma-harness/SKILL.md" >/dev/null; then
   fail "generic skill contains workflow-specific environment metadata"
 fi
-grep -F '__VM_WORKFLOW_BIN__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary placeholder"
-grep -F '__VM_WORKFLOW_DB__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits database placeholder"
-grep -F '__VM_WORKFLOW_PROXYMA_CONFIG__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits Proxyma config placeholder"
-grep -F "export VM_WORKFLOW_WORKER_ID='__VM_WORKFLOW_WORKER_ID__'" "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker initialization marker"
-grep -F 'test -n "${VM_WORKFLOW_BIN:-}"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary environment preflight"
-grep -F 'test -n "${VM_WORKFLOW_WORKER_ID:-}"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker environment preflight"
-grep -F 'test -x "$VM_WORKFLOW_BIN"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary validation"
+grep -F '__PROXYMA_CLIENT_VM_WORKFLOW_BIN__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary placeholder"
+grep -F '__PROXYMA_CLIENT_VM_WORKFLOW_DB__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits database placeholder"
+grep -F '__PROXYMA_CLIENT_VM_WORKFLOW_PROXYMA_CONFIG__' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits Proxyma config placeholder"
+grep -F "export PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID='__PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID__'" "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker initialization marker"
+grep -F 'test -n "${PROXYMA_CLIENT_VM_WORKFLOW_BIN:-}"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary environment preflight"
+grep -F 'test -n "${PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID:-}"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker environment preflight"
+grep -F 'test -x "$PROXYMA_CLIENT_VM_WORKFLOW_BIN"' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits binary validation"
 grep -F 'PROJECT_DIR must identify' "$worker_launcher" >/dev/null || fail "worker launcher does not require PROJECT_DIR"
 grep -F 'workflow prompt is not configured' "$worker_launcher" >/dev/null || fail "worker launcher does not reject unconfigured prompts"
 grep -F 'TEMP_PROMPT' "$worker_launcher" >/dev/null || fail "worker launcher does not create a temporary worker prompt"
@@ -175,8 +175,8 @@ fi
 if grep -F '<worker-id>' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then
   fail "workflow prompt contains unresolved worker ID placeholder"
 fi
-if grep -F 'vm-workflow claim' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then
-  fail "workflow prompt contains an unconfigured vm-workflow claim command"
+if grep -F 'proxyma-client-vm-workflow claim' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then
+  fail "workflow prompt contains an unconfigured proxyma-client-vm-workflow claim command"
 fi
 prompt="$ROOT/harness/workflows/vulnerability-management/prompt.md"
 for command_text in \
@@ -205,22 +205,22 @@ for command_text in \
   grep -F -- "$command_text" "$prompt" >/dev/null || fail "workflow prompt omits command reference: $command_text"
 done
 grep -F 'Do not substitute `finding show`' "$prompt" >/dev/null || fail "workflow prompt does not correct finding show syntax"
-grep -F 'vm-workflow` has no interactive help flow' "$prompt" >/dev/null || fail "workflow prompt does not discourage help probing"
+grep -F 'proxyma-client-vm-workflow` has no interactive help flow' "$prompt" >/dev/null || fail "workflow prompt does not discourage help probing"
 grep -F 'inspect Go source' "$prompt" >/dev/null || fail "workflow prompt does not prohibit source inspection"
 grep -F 'similar exploratory' "$prompt" >/dev/null || fail "workflow prompt does not prohibit repository exploration"
-grep -F 'Use the local terminal only to execute `vm-workflow`' "$prompt" >/dev/null || fail "workflow prompt does not constrain local terminal use"
+grep -F 'Use the local terminal only to execute `proxyma-client-vm-workflow`' "$prompt" >/dev/null || fail "workflow prompt does not constrain local terminal use"
 grep -F 'input files under the worker scratch directory' "$prompt" >/dev/null || fail "workflow prompt omits temporary JSON guidance"
 grep -F 'payloads submitted by' "$prompt" >/dev/null || fail "workflow prompt does not require operation payloads"
 grep -F 'no_work` is a normal stop condition' "$prompt" >/dev/null || fail "workflow prompt omits no-work stop guidance"
 grep -F 'result_summary' "$prompt" >/dev/null || fail "workflow prompt omits step result JSON shape"
 grep -F 'verification_evidence' "$prompt" >/dev/null || fail "workflow prompt omits verification evidence JSON shape"
-grep -F 'same `--worker-id "$VM_WORKFLOW_WORKER_ID"`' "$prompt" >/dev/null || fail "workflow prompt omits worker ID reuse guidance"
-if grep -E 'finding show[[:space:]]+--|vm-workflow[[:space:]]+finding[[:space:]]+show' "$prompt" >/dev/null; then
+grep -F 'same `--worker-id "$PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID"`' "$prompt" >/dev/null || fail "workflow prompt omits worker ID reuse guidance"
+if grep -E 'finding show[[:space:]]+--|proxyma-client-vm-workflow[[:space:]]+finding[[:space:]]+show' "$prompt" >/dev/null; then
   fail "workflow prompt contains an unsupported finding show command"
 fi
-grep -F 'agent-facing `vm-workflow` command contract' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omits command-contract guidance"
+grep -F 'agent-facing `proxyma-client-vm-workflow` command contract' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omits command-contract guidance"
 grep -F 'no source checkout' "$workflow_doc" >/dev/null || fail "workflow documentation omits source-checkout guidance"
-grep -F 'vm-workflow --help' "$workflow_doc" >/dev/null || fail "workflow documentation omits help-probing guidance"
+grep -F 'proxyma-client-vm-workflow --help' "$workflow_doc" >/dev/null || fail "workflow documentation omits help-probing guidance"
 grep -F 'finding show` is not' "$workflow_doc" >/dev/null || fail "workflow documentation omits finding syntax correction"
 
-echo "vm-workflow documentation validation passed."
+echo "proxyma-client-vm-workflow documentation validation passed."
