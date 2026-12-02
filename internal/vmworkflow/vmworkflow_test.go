@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -60,6 +61,38 @@ func TestClaimAndLeasePreventsSecondWorker(t *testing.T) {
 	}
 	if _, err := service.Claim(context.Background(), "worker-b", 10*time.Minute); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestClaimAndInspectExposeFindingEvidenceAndRemediation(t *testing.T) {
+	db := testDatabase(t)
+	profile := filepath.Join("..", "..", "harness", "workflows", "vulnerability-management", "profiles", "nessus-detailed.json")
+	fixture := filepath.Join("..", "..", "harness", "workflows", "vulnerability-management", "tests", "fixtures", "nessus-detailed-sample.csv")
+	if _, err := ImportReport(context.Background(), db, profile, fixture); err != nil {
+		t.Fatal(err)
+	}
+	service := NewService(db, nil)
+	claimed, err := service.Claim(context.Background(), "evidence-worker", 10*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if claimed.Evidence == "" || claimed.Remediation == "" {
+		t.Fatalf("claim omitted finding context: %#v", claimed)
+	}
+
+	var stdout, stderr bytes.Buffer
+	if code := Run([]string{"--db", db.Path, "--finding-key", claimed.FindingKey, "inspect", "--kind", "finding"}, &stdout, &stderr); code != 0 {
+		t.Fatalf("inspect exit=%d stdout=%s stderr=%s", code, stdout.String(), stderr.String())
+	}
+	var response struct {
+		OK   bool    `json:"ok"`
+		Data Finding `json:"data"`
+	}
+	if err := json.Unmarshal(stdout.Bytes(), &response); err != nil {
+		t.Fatalf("decode inspect response: %v; output=%s", err, stdout.String())
+	}
+	if !response.OK || response.Data.Evidence != claimed.Evidence || response.Data.Remediation != claimed.Remediation {
+		t.Fatalf("inspect response omitted finding context: %#v", response)
 	}
 }
 

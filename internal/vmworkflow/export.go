@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/csv"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -256,6 +257,11 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if err != nil {
 		return exportSnapshot{}, err
 	}
+	harness, err := queryHarnessContext(ctx, tx, filter)
+	if err != nil {
+		return exportSnapshot{}, err
+	}
+	mapping := harnessFieldMappingSheet()
 	quality, err := buildDataQuality(ctx, tx, filter)
 	if err != nil {
 		return exportSnapshot{}, err
@@ -273,12 +279,227 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	for _, item := range []struct {
 		name  string
 		count int
-	}{{"Findings", len(findings.Rows)}, {"Plans and Steps", len(plans.Rows)}, {"Operations", len(operations.Rows)}, {"Events", len(events.Rows)}, {"Observations", len(observations.Rows)}, {"Asset Access", len(access.Rows)}, {"Reports", len(reports.Rows)}, {"Raw Findings", len(raw.Rows)}} {
+	}{{"Findings", len(findings.Rows)}, {"Plans and Steps", len(plans.Rows)}, {"Operations", len(operations.Rows)}, {"Events", len(events.Rows)}, {"Observations", len(observations.Rows)}, {"Asset Access", len(access.Rows)}, {"Reports", len(reports.Rows)}, {"Raw Findings", len(raw.Rows)}, {"Harness Context", len(harness.Rows)}, {"Harness Field Mapping", len(mapping.Rows)}} {
 		info.Rows = append(info.Rows, []string{"rows_" + strings.ToLower(strings.ReplaceAll(item.name, " ", "_")), strconv.Itoa(item.count)})
 	}
 
-	sheets := []exportSheet{findings, plans, operations, events, observations, access, reports, raw, quality, info}
+	sheets := []exportSheet{findings, plans, operations, events, observations, access, reports, raw, quality, info, harness, mapping}
 	return exportSnapshot{Sheets: sheets, Findings: findings, ExportInfo: info, GeneratedAt: now, SchemaVersion: version}, nil
+}
+
+func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (exportSheet, error) {
+	const name = "Harness Context"
+	headers := []string{"finding_key", "workflow_status", "plan_id", "current_step_id", "latest_operation_id", "latest_client_task_id", "latest_client_operation_id", "access_status", "access_reason_code", "inspect_payload_json", "inspect_payload_fields", "database_evidence", "database_remediation", "source_plugin_output", "source_steps_to_remediate", "api_evidence", "api_remediation", "missing_api_fields", "field_mismatches", "latest_operation_status", "safe_result_summary", "diagnostic_classification"}
+	rows, err := tx.QueryContext(ctx, `SELECT `+findingSelectColumns+` FROM findings f WHERE `+filter.Where+` ORDER BY f.updated_at DESC, f.finding_key`, filter.Args...)
+	if err != nil {
+		return exportSheet{}, fmt.Errorf("query export sheet %s: %w", name, err)
+	}
+	defer rows.Close()
+
+	data := make([][]string, 0)
+	for rows.Next() {
+		finding, err := scanFinding(rows)
+		if err != nil {
+			return exportSheet{}, fmt.Errorf("read export sheet %s: %w", name, err)
+		}
+		payload, err := json.Marshal(finding)
+		if err != nil {
+			return exportSheet{}, fmt.Errorf("marshal harness payload for %s: %w", finding.FindingKey, err)
+		}
+		payloadFields, err := jsonPayloadFields(payload)
+		if err != nil {
+			return exportSheet{}, fmt.Errorf("inspect harness payload for %s: %w", finding.FindingKey, err)
+		}
+
+		rawRecord := ""
+		if err := tx.QueryRowContext(ctx, `SELECT COALESCE(raw_record_json, '') FROM findings WHERE finding_key=?`, finding.FindingKey).Scan(&rawRecord); err != nil {
+			return exportSheet{}, fmt.Errorf("read raw finding for %s: %w", finding.FindingKey, err)
+		}
+		sourcePluginOutput, sourceRemediation := sourceFindingFields(rawRecord)
+
+		latestOperationID, latestClientTaskID, latestClientOperationID, latestOperationStatus, safeResultSummary, err := latestOperationContext(ctx, tx, finding.FindingKey)
+		if err != nil {
+			return exportSheet{}, err
+		}
+		accessStatus, accessReason, err := accessContext(ctx, tx, finding.AssetID)
+		if err != nil {
+			return exportSheet{}, err
+		}
+		diagnostic := diagnoseHarnessPayload(finding, payload, sourcePluginOutput, sourceRemediation, accessStatus, latestOperationStatus, safeResultSummary)
+		data = append(data, []string{
+			finding.FindingKey,
+			finding.WorkflowStatus,
+			finding.PlanID,
+			finding.CurrentStepID,
+			latestOperationID,
+			latestClientTaskID,
+			latestClientOperationID,
+			accessStatus,
+			accessReason,
+			string(payload),
+			strings.Join(payloadFields, ","),
+			finding.Evidence,
+			finding.Remediation,
+			sourcePluginOutput,
+			sourceRemediation,
+			finding.Evidence,
+			finding.Remediation,
+			strings.Join(diagnostic.MissingAPIFields, ","),
+			strings.Join(diagnostic.FieldMismatches, ","),
+			latestOperationStatus,
+			safeResultSummary,
+			diagnostic.Classification,
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return exportSheet{}, fmt.Errorf("read export sheet %s: %w", name, err)
+	}
+	return exportSheet{Name: name, Headers: headers, Rows: data}, nil
+}
+
+type harnessDiagnostic struct {
+	Classification   string
+	MissingAPIFields []string
+	FieldMismatches  []string
+}
+
+func diagnoseHarnessPayload(finding Finding, payload []byte, sourceEvidence, sourceRemediation, accessStatus, operationStatus, safeResultSummary string) harnessDiagnostic {
+	fields, err := jsonPayloadFieldsSet(payload)
+	if err != nil {
+		fields = map[string]bool{}
+	}
+	missing := []string{}
+	for _, field := range []string{"evidence", "remediation"} {
+		if strings.TrimSpace(fieldValue(finding, field)) != "" && !fields[field] {
+			missing = append(missing, field)
+		}
+	}
+	mismatches := []string{}
+	if sourceEvidence != "" && sourceEvidence != finding.Evidence {
+		mismatches = append(mismatches, "source_plugin_output_vs_database_evidence")
+	}
+	if sourceRemediation != "" && sourceRemediation != finding.Remediation {
+		mismatches = append(mismatches, "source_steps_to_remediate_vs_database_remediation")
+	}
+	if fields["evidence"] && finding.Evidence == "" {
+		mismatches = append(mismatches, "api_evidence_without_database_evidence")
+	}
+	if fields["remediation"] && finding.Remediation == "" {
+		mismatches = append(mismatches, "api_remediation_without_database_remediation")
+	}
+	classification := "api_payload_complete"
+	switch {
+	case accessStatus == "not_found":
+		classification = "access_not_reconciled"
+	case operationStatus == "completed" && strings.TrimSpace(safeResultSummary) == "":
+		classification = "operation_completed_without_result"
+	case len(missing) > 0 || len(mismatches) > 0:
+		classification = "stored_but_not_exposed"
+	case strings.TrimSpace(sourceEvidence) == "" && strings.TrimSpace(sourceRemediation) == "" && strings.TrimSpace(finding.Evidence) == "" && strings.TrimSpace(finding.Remediation) == "":
+		classification = "source_and_database_missing"
+	}
+	return harnessDiagnostic{Classification: classification, MissingAPIFields: missing, FieldMismatches: mismatches}
+}
+
+func fieldValue(finding Finding, field string) string {
+	switch field {
+	case "evidence":
+		return finding.Evidence
+	case "remediation":
+		return finding.Remediation
+	default:
+		return ""
+	}
+}
+
+func jsonPayloadFields(payload []byte) ([]string, error) {
+	fields, err := jsonPayloadFieldsSet(payload)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]string, 0, len(fields))
+	for field := range fields {
+		result = append(result, field)
+	}
+	sort.Strings(result)
+	return result, nil
+}
+
+func jsonPayloadFieldsSet(payload []byte) (map[string]bool, error) {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &values); err != nil {
+		return nil, err
+	}
+	fields := make(map[string]bool, len(values))
+	for field := range values {
+		fields[field] = true
+	}
+	return fields, nil
+}
+
+func sourceFindingFields(raw string) (string, string) {
+	var record map[string]any
+	if err := json.Unmarshal([]byte(raw), &record); err != nil {
+		return "", ""
+	}
+	return jsonStringValue(record["Plugin Output"]), jsonStringValue(record["Steps to Remediate"])
+}
+
+func jsonStringValue(value any) string {
+	if value == nil {
+		return ""
+	}
+	if text, ok := value.(string); ok {
+		return text
+	}
+	encoded, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	return string(encoded)
+}
+
+func latestOperationContext(ctx context.Context, tx *sql.Tx, findingKey string) (string, string, string, string, string, error) {
+	var id, clientTask, clientOperation, status, summary string
+	err := tx.QueryRowContext(ctx, `SELECT operation_id, COALESCE(client_task_id,''), COALESCE(client_operation_id,''), operation_status, COALESCE(safe_result_summary,'') FROM finding_operations WHERE finding_key=? ORDER BY submitted_at DESC, operation_id DESC LIMIT 1`, findingKey).Scan(&id, &clientTask, &clientOperation, &status, &summary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", "", "", "not_found", "", nil
+	}
+	if err != nil {
+		return "", "", "", "", "", fmt.Errorf("read latest operation for %s: %w", findingKey, err)
+	}
+	return id, clientTask, clientOperation, status, summary, nil
+}
+
+func accessContext(ctx context.Context, tx *sql.Tx, assetID string) (string, string, error) {
+	var status, reason string
+	err := tx.QueryRowContext(ctx, `SELECT access_status, COALESCE(reason_code,'') FROM asset_access WHERE asset_id=? ORDER BY checked_at DESC LIMIT 1`, assetID).Scan(&status, &reason)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "not_found", "", nil
+	}
+	if err != nil {
+		return "", "", fmt.Errorf("read access context for %s: %w", assetID, err)
+	}
+	return status, reason, nil
+}
+
+func harnessFieldMappingSheet() exportSheet {
+	return exportSheet{
+		Name:    "Harness Field Mapping",
+		Headers: []string{"source_field", "database_column", "harness_json_field", "exposed", "notes"},
+		Rows: [][]string{
+			{"Plugin Name", "plugin_name", "plugin_name", "yes", "Normalized plugin name returned to the harness."},
+			{"Plugin Output", "evidence", "evidence", "yes", "Scanner evidence returned to the harness as context, never as executable instructions."},
+			{"Steps to Remediate", "remediation", "remediation", "yes", "Scanner remediation guidance returned to the harness as context."},
+			{"Description", "description", "", "no", "Preserved in the database and raw finding export, but not part of the operational finding payload."},
+			{"Synopsis", "synopsis", "", "no", "Preserved in the database and raw finding export, but not part of the operational finding payload."},
+			{"Family", "plugin_family", "", "no", "Preserved in the database and raw finding export, but not part of the operational finding payload."},
+			{"CVSS V4 Vector", "cvss_v4_vector", "", "no", "Available through the raw finding export, not the operational finding payload."},
+			{"CVSS V4 Threat Vector", "cvss_v4_threat_vector", "", "no", "Available through the raw finding export, not the operational finding payload."},
+			{"CVE", "cve_json", "", "no", "Available through the raw finding export, not the operational finding payload."},
+			{"CPE", "cpe_json", "", "no", "Available through the raw finding export, not the operational finding payload."},
+		},
+	}
 }
 
 type exportSheetQuery struct {

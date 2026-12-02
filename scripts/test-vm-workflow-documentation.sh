@@ -213,6 +213,10 @@ grep -F 'input files under the worker scratch directory' "$prompt" >/dev/null ||
 grep -F 'payloads submitted by' "$prompt" >/dev/null || fail "workflow prompt does not require operation payloads"
 grep -F 'no_work` is a normal stop condition' "$prompt" >/dev/null || fail "workflow prompt omits no-work stop guidance"
 grep -F 'result_summary' "$prompt" >/dev/null || fail "workflow prompt omits step result JSON shape"
+grep -F 'Finding evidence and safe remediation' "$prompt" >/dev/null || fail "workflow prompt omits finding evidence guidance"
+grep -F 'payload_missing_field' "$prompt" >/dev/null || fail "workflow prompt omits missing payload diagnostic"
+grep -F 'read-only `assessment` operation' "$prompt" >/dev/null || fail "workflow prompt omits read-only assessment guidance"
+grep -F 'remediation and verification as separate operations' "$prompt" >/dev/null || fail "workflow prompt omits separated remediation and verification guidance"
 grep -F 'verification_evidence' "$prompt" >/dev/null || fail "workflow prompt omits verification evidence JSON shape"
 grep -F 'same `--worker-id "$PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID"`' "$prompt" >/dev/null || fail "workflow prompt omits worker ID reuse guidance"
 if grep -E 'finding show[[:space:]]+--|proxyma-client-vm-workflow[[:space:]]+finding[[:space:]]+show' "$prompt" >/dev/null; then

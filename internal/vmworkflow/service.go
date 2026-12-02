@@ -19,6 +19,12 @@ type Service struct {
 	Now   func() time.Time
 }
 
+const findingSelectColumns = `finding_key, asset_id, COALESCE(asset_ip,''), COALESCE(asset_dns_name,''), COALESCE(asset_netbios_name,''), plugin_id, plugin_name, COALESCE(instance_key,''), COALESCE(protocol,''), COALESCE(port,''), COALESCE(severity,''), vpr, epss, cvss_v4_base_score, cvss_v4_threat_score, COALESCE(evidence,''), COALESCE(remediation,''), COALESCE(workflow_status,''), COALESCE(plan_id,''), COALESCE(current_step_id,''), attempt_count, COALESCE(lease_owner,''), lease_expires_at, next_attempt_at, COALESCE(blocked_reason,''), COALESCE(required_next_action,''), resolved_at, reopened_at, created_at, updated_at`
+
+type rowScanner interface {
+	Scan(dest ...any) error
+}
+
 func NewService(db *Database, proxy Proxyma) *Service {
 	return &Service{DB: db, Proxy: proxy, Now: time.Now}
 }
@@ -129,14 +135,22 @@ func (s *Service) ReleaseLease(ctx context.Context, key, worker string) error {
 }
 
 func (s *Service) ShowFinding(ctx context.Context, key string) (Finding, error) {
+	f, err := scanFinding(s.DB.DB.QueryRowContext(ctx, `SELECT `+findingSelectColumns+` FROM findings WHERE finding_key=?`, key))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Finding{}, cliErr("not_found", "finding was not found", false)
+	}
+	if err != nil {
+		return Finding{}, err
+	}
+	return f, nil
+}
+
+func scanFinding(scanner rowScanner) (Finding, error) {
 	var f Finding
 	var lease, next, resolved, reopened sql.NullString
 	var vpr, epss, base, threat sql.NullFloat64
 	var created, updated sql.NullString
-	err := s.DB.DB.QueryRowContext(ctx, `SELECT finding_key, asset_id, COALESCE(asset_ip,''), COALESCE(asset_dns_name,''), COALESCE(asset_netbios_name,''), plugin_id, plugin_name, COALESCE(instance_key,''), COALESCE(protocol,''), COALESCE(port,''), COALESCE(severity,''), vpr, epss, cvss_v4_base_score, cvss_v4_threat_score, COALESCE(workflow_status,''), COALESCE(plan_id,''), COALESCE(current_step_id,''), attempt_count, COALESCE(lease_owner,''), lease_expires_at, next_attempt_at, COALESCE(blocked_reason,''), COALESCE(required_next_action,''), resolved_at, reopened_at, created_at, updated_at FROM findings WHERE finding_key=?`, key).Scan(&f.FindingKey, &f.AssetID, &f.AssetIP, &f.AssetDNSName, &f.AssetNetBIOSName, &f.PluginID, &f.PluginName, &f.InstanceKey, &f.Protocol, &f.Port, &f.Severity, &vpr, &epss, &base, &threat, &f.WorkflowStatus, &f.PlanID, &f.CurrentStepID, &f.AttemptCount, &f.LeaseOwner, &lease, &next, &f.BlockedReason, &f.RequiredNextAction, &resolved, &reopened, &created, &updated)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Finding{}, cliErr("not_found", "finding was not found", false)
-	}
+	err := scanner.Scan(&f.FindingKey, &f.AssetID, &f.AssetIP, &f.AssetDNSName, &f.AssetNetBIOSName, &f.PluginID, &f.PluginName, &f.InstanceKey, &f.Protocol, &f.Port, &f.Severity, &vpr, &epss, &base, &threat, &f.Evidence, &f.Remediation, &f.WorkflowStatus, &f.PlanID, &f.CurrentStepID, &f.AttemptCount, &f.LeaseOwner, &lease, &next, &f.BlockedReason, &f.RequiredNextAction, &resolved, &reopened, &created, &updated)
 	if err != nil {
 		return Finding{}, err
 	}

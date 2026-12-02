@@ -3,6 +3,7 @@ package vmworkflow
 import (
 	"context"
 	"encoding/csv"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -37,7 +38,7 @@ func TestRunExportCreatesWorkbookCSVAndReadOnlySnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer file.Close()
-	wantSheets := []string{"Findings", "Plans and Steps", "Operations", "Events", "Observations", "Asset Access", "Reports", "Raw Findings", "Data Quality", "Export Info"}
+	wantSheets := []string{"Findings", "Plans and Steps", "Operations", "Events", "Observations", "Asset Access", "Reports", "Raw Findings", "Data Quality", "Export Info", "Harness Context", "Harness Field Mapping"}
 	if got := file.GetSheetList(); strings.Join(got, "\x00") != strings.Join(wantSheets, "\x00") {
 		t.Fatalf("sheets=%v, want %v", got, wantSheets)
 	}
@@ -57,6 +58,23 @@ func TestRunExportCreatesWorkbookCSVAndReadOnlySnapshot(t *testing.T) {
 	}
 	if len(rawRows) != 4 || rawRows[0][0] != "finding_key" || !strings.HasPrefix(rawRows[1][1], "{") {
 		t.Fatalf("raw finding data was not preserved: %#v", rawRows)
+	}
+	contextRows, err := file.GetRows("Harness Context")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(contextRows) != 4 || contextRows[0][0] != "finding_key" || contextRows[0][9] != "inspect_payload_json" {
+		t.Fatalf("unexpected Harness Context rows: %#v", contextRows)
+	}
+	if !strings.Contains(contextRows[1][9], `"evidence"`) || !strings.Contains(contextRows[1][9], `"remediation"`) || contextRows[1][15] == "" || contextRows[1][16] == "" {
+		t.Fatalf("Harness Context did not preserve API finding context: %#v", contextRows[1])
+	}
+	mappingRows, err := file.GetRows("Harness Field Mapping")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(mappingRows) < 4 || mappingRows[0][0] != "source_field" {
+		t.Fatalf("unexpected Harness Field Mapping rows: %#v", mappingRows)
 	}
 
 	csvFile, err := os.Open(result.CSVPath)
@@ -132,11 +150,39 @@ func TestRunExportAppliesStateAndSinceFiltersToRelatedSheets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.FindingRows != 2 || result.SheetRows["Events"] != 2 || result.SheetRows["Observations"] != 2 || result.SheetRows["Reports"] != 1 {
+	if result.FindingRows != 2 || result.SheetRows["Events"] != 2 || result.SheetRows["Observations"] != 2 || result.SheetRows["Reports"] != 1 || result.SheetRows["Harness Context"] != 2 {
 		t.Fatalf("unexpected filtered result: %#v", result)
 	}
 	if strings.Join(result.States, ",") != "blocked,failed" {
 		t.Fatalf("normalized states=%v", result.States)
+	}
+}
+
+func TestHarnessContextDiagnostics(t *testing.T) {
+	finding := Finding{FindingKey: "finding:test", Evidence: "path=/etc/example", Remediation: "set mode 0644"}
+	payload, err := json.Marshal(finding)
+	if err != nil {
+		t.Fatal(err)
+	}
+	context := diagnoseHarnessPayload(finding, payload, finding.Evidence, finding.Remediation, "available", "", "")
+	if context.Classification != "api_payload_complete" || len(context.MissingAPIFields) != 0 {
+		t.Fatalf("complete payload diagnostic=%#v", context)
+	}
+
+	missingPayload := []byte(`{"finding_key":"finding:test"}`)
+	context = diagnoseHarnessPayload(finding, missingPayload, finding.Evidence, finding.Remediation, "available", "", "")
+	if context.Classification != "stored_but_not_exposed" || strings.Join(context.MissingAPIFields, ",") != "evidence,remediation" {
+		t.Fatalf("missing payload diagnostic=%#v", context)
+	}
+
+	context = diagnoseHarnessPayload(finding, payload, finding.Evidence, finding.Remediation, "available", "completed", "")
+	if context.Classification != "operation_completed_without_result" {
+		t.Fatalf("empty operation result diagnostic=%#v", context)
+	}
+
+	context = diagnoseHarnessPayload(Finding{}, []byte(`{"finding_key":"finding:test"}`), "", "", "not_found", "", "")
+	if context.Classification != "access_not_reconciled" {
+		t.Fatalf("access diagnostic=%#v", context)
 	}
 }
 
