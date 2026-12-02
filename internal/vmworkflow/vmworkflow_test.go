@@ -45,6 +45,45 @@ func TestImportCSVIsIdempotentAndKeepsObservationRows(t *testing.T) {
 	}
 }
 
+func TestNormalizeRecordReportsMissingRequiredSourceColumn(t *testing.T) {
+	profile := Profile{Columns: map[string]ColumnMapping{
+		"asset_id":    {SourceHeaders: []string{"Host ID"}, Required: true},
+		"plugin_id":   {SourceHeaders: []string{"Plugin"}, Required: true},
+		"plugin_name": {SourceHeaders: []string{"Plugin Name"}, Required: true},
+	}}
+	row := reportRow{Number: 2, Values: map[string]string{
+		"Plugin":      "900001",
+		"Plugin Name": "Sensitive test file permissions",
+	}}
+
+	_, err := normalizeRecord(row, profile)
+	if err == nil {
+		t.Fatal("expected missing required value error")
+	}
+	want := `required value missing in column "Host ID" (mapped field "asset_id")`
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err, want)
+	}
+}
+
+func TestNormalizeRecordReportsAllMissingRequiredSourceColumns(t *testing.T) {
+	profile := Profile{Columns: map[string]ColumnMapping{
+		"asset_id":    {SourceHeaders: []string{"Host ID"}, Required: true},
+		"plugin_id":   {SourceHeaders: []string{"Plugin"}, Required: true},
+		"plugin_name": {SourceHeaders: []string{"Plugin Name"}, Required: true},
+	}}
+	row := reportRow{Number: 2, Values: map[string]string{}}
+
+	_, err := normalizeRecord(row, profile)
+	if err == nil {
+		t.Fatal("expected missing required value error")
+	}
+	want := `required values missing in columns "Host ID" (mapped field "asset_id"), "Plugin" (mapped field "plugin_id"), "Plugin Name" (mapped field "plugin_name")`
+	if err.Error() != want {
+		t.Fatalf("error = %q, want %q", err, want)
+	}
+}
+
 func TestClaimAndLeasePreventsSecondWorker(t *testing.T) {
 	db := testDatabase(t)
 	profile := filepath.Join("..", "..", "harness", "workflows", "vulnerability-management", "profiles", "nessus-detailed.json")

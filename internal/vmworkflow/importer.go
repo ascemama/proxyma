@@ -15,6 +15,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -272,8 +273,30 @@ func normalizeRecord(row reportRow, profile Profile) (normalizedRecord, error) {
 	}
 	var err error
 	r := normalizedRecord{Row: row, AssetID: v("asset_id"), AssetIP: v("asset_ip"), DNS: v("asset_dns_name"), NetBIOS: v("asset_netbios_name"), AgentID: v("agent_id"), Repository: v("repository"), PluginID: v("plugin_id"), PluginName: v("plugin_name"), PluginFamily: v("plugin_family"), PluginVersion: v("plugin_version"), Protocol: v("protocol"), Port: v("port"), CheckType: v("check_type"), Severity: v("severity"), RiskFactor: v("risk_factor"), STIGSeverity: v("stig_severity"), CVSSVector: v("cvss_v4_vector"), CVSSThreatVector: v("cvss_v4_threat_vector"), CVSSSupplemental: v("cvss_v4_supplemental"), Description: v("description"), Synopsis: v("synopsis"), Evidence: v("plugin_output"), Remediation: v("remediation"), RecastRiskComment: v("recast_risk_comment"), AcceptRiskComment: v("accept_risk_comment")}
-	if r.AssetID == "" || r.PluginID == "" || r.PluginName == "" {
-		return r, fmt.Errorf("asset_id, plugin_id, and plugin_name are required")
+	requiredFields := make([]string, 0)
+	for field, mapping := range profile.Columns {
+		if mapping.Required {
+			requiredFields = append(requiredFields, field)
+		}
+	}
+	sort.Strings(requiredFields)
+	missing := make([]string, 0)
+	for _, field := range requiredFields {
+		if v(field) == "" {
+			mapping := profile.Columns[field]
+			missing = append(missing, fmt.Sprintf("%q (mapped field %q)", strings.Join(mapping.SourceHeaders, " or "), field))
+		}
+	}
+	if len(missing) > 0 {
+		label := "value"
+		if len(missing) > 1 {
+			label = "values"
+		}
+		columnLabel := "column"
+		if len(missing) > 1 {
+			columnLabel = "columns"
+		}
+		return r, fmt.Errorf("required %s missing in %s %s", label, columnLabel, strings.Join(missing, ", "))
 	}
 	if r.VPR, err = floatValue("vpr"); err != nil {
 		return r, err
