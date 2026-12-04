@@ -10,12 +10,13 @@ import (
 const maxRemoteDiagnosticLength = 4096
 
 type operationDiagnostic struct {
-	Summary        string
-	ExitStatus     *int
-	Stderr         string
-	Error          string
-	Truncated      bool
-	Classification string
+	Summary               string
+	ExitStatus            *int
+	Stderr                string
+	Error                 string
+	Truncated             bool
+	Classification        string
+	RecommendedNextAction string
 }
 
 func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskState) operationDiagnostic {
@@ -25,6 +26,7 @@ func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskStat
 			diagnostic.Error = limitDiagnostic(operation.LastError.Message)
 			diagnostic.Classification = "proxyma_submission_error"
 		}
+		diagnostic.RecommendedNextAction = recommendedNextAction(diagnostic.Classification)
 		diagnostic.Summary = diagnosticSummary(task.FinalSummary, diagnostic)
 		return diagnostic
 	}
@@ -50,7 +52,23 @@ func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskStat
 		diagnostic.Classification = "completed"
 	}
 	diagnostic.Summary = diagnosticSummary(task.FinalSummary, diagnostic)
+	diagnostic.RecommendedNextAction = recommendedNextAction(diagnostic.Classification)
 	return diagnostic
+}
+
+func recommendedNextAction(classification string) string {
+	switch classification {
+	case "completed":
+		return "inspect the finding and complete the step with verification evidence"
+	case "remote_syntax_error":
+		return "inspect the command and diagnostic, then submit at most one corrected read-only assessment"
+	case "remote_command_error", "target_access_error":
+		return "inspect the operation result before deciding whether to retry or block"
+	case "proxyma_submission_error", "missing_operation_result":
+		return "wait for the next poll or inspect Proxyma reconciliation; do not classify this as a remote command failure"
+	default:
+		return "inspect the operation diagnostics before taking the next workflow action"
+	}
 }
 
 func diagnosticSummary(finalSummary string, diagnostic operationDiagnostic) string {

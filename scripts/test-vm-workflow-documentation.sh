@@ -7,6 +7,7 @@ source_doc="$ROOT/docs/proxyma-client-installation-source.md"
 testing_doc="$ROOT/docs/release-testing.md"
 workflow="$ROOT/.github/workflows/publish_proxyma-server_and_client-release.yml"
 workflow_doc="$ROOT/docs/vulnerability-management-workflow.md"
+state_doc="$ROOT/docs/vulnerability-management-state-machine.md"
 cron_example="$ROOT/harness/workflows/vulnerability-management/cron.example"
 worker_launcher="$ROOT/harness/workflows/vulnerability-management/run-hermes-worker.sh"
 prompt_configurator="$ROOT/harness/workflows/vulnerability-management/configure-hermes-worker-prompt.sh"
@@ -25,7 +26,7 @@ assets=(
   proxyma-client-vm-workflow-windows-arm64.exe
 )
 
-for file in "$release_doc" "$source_doc" "$testing_doc" "$workflow" "$workflow_doc" "$cron_example" "$worker_launcher" "$prompt_configurator"; do
+for file in "$release_doc" "$source_doc" "$testing_doc" "$workflow" "$workflow_doc" "$state_doc" "$cron_example" "$worker_launcher" "$prompt_configurator"; do
   [[ -f "$file" ]] || fail "missing documentation or release workflow: $file"
 done
 
@@ -42,6 +43,12 @@ grep -F 'vulnerability-management/cron.example' "$release_doc" >/dev/null || fai
 grep -F 'vulnerability-management-workflow.md' "$release_doc" >/dev/null || fail "release guide omits workflow documentation link"
 grep -F 'vulnerability-management/README.md' "$source_doc" >/dev/null || fail "source guide omits workflow README link"
 grep -F 'vulnerability-management-workflow.md' "$source_doc" >/dev/null || fail "source guide omits workflow documentation link"
+grep -F 'vulnerability-management-state-machine.md' "$workflow_doc" >/dev/null || fail "workflow guide omits state-machine link"
+grep -F 'vulnerability-management-state-machine.md' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omits state-machine link"
+grep -F 'stateDiagram-v2' "$state_doc" >/dev/null || fail "state-machine guide omits Mermaid diagrams"
+for state_marker in 'ready' 'in_progress' 'waiting_proxyma' 'verification_pending' 'resolved' 'blocked' 'unsupported' 'failed' 'operation_pending' 'next_poll_at' '5 seconds' 'lease_conflict'; do
+  grep -F "$state_marker" "$state_doc" >/dev/null || fail "state-machine guide omits $state_marker"
+done
 grep -F 'vulnerability-management-workflow.md#install-and-enable-the-workflow' "$release_doc" >/dev/null || fail "release guide omits workflow installation link"
 grep -F 'vulnerability-management-workflow.md#install-and-enable-the-workflow' "$source_doc" >/dev/null || fail "source guide omits workflow installation link"
 grep -F -- '--with-proxyma-client-vm-workflow' "$release_doc" >/dev/null || fail "release guide omits POSIX workflow opt-in flag"
@@ -226,6 +233,12 @@ grep -F 'read-only `assessment` operation' "$prompt" >/dev/null || fail "workflo
 grep -F 'remediation and verification as separate operations' "$prompt" >/dev/null || fail "workflow prompt omits separated remediation and verification guidance"
 grep -F 'verification_evidence' "$prompt" >/dev/null || fail "workflow prompt omits verification evidence JSON shape"
 grep -F 'same `--worker-id "$PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID"`' "$prompt" >/dev/null || fail "workflow prompt omits worker ID reuse guidance"
+grep -F 'worker_id` is a CLI option, not a field in step-result' "$prompt" >/dev/null || fail "workflow prompt omits worker ID placement guidance"
+grep -F 'operation_pending' "$prompt" >/dev/null || fail "workflow prompt omits duplicate-operation recovery guidance"
+grep -F 'step_operation_incomplete' "$prompt" >/dev/null || fail "workflow prompt omits step completion guard guidance"
+grep -F 'Wait at least five seconds' "$prompt" >/dev/null || fail "workflow prompt omits pulse backoff guidance"
+grep -F 'changed_operations' "$prompt" >/dev/null || fail "workflow prompt omits changed operation guidance"
+grep -F 'lease_conflict' "$prompt" >/dev/null || fail "workflow prompt omits lease conflict recovery guidance"
 if grep -E 'finding show[[:space:]]+--|proxyma-client-vm-workflow[[:space:]]+finding[[:space:]]+show' "$prompt" >/dev/null; then
   fail "workflow prompt contains an unsupported finding show command"
 fi

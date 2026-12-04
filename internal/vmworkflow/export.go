@@ -215,7 +215,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if version == 1 {
 		return exportSnapshot{}, fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
 	}
-	if version != 3 {
+	if version != 4 {
 		return exportSnapshot{}, fmt.Errorf("unsupported workflow schema version %d; expected %s", version, SchemaVersion)
 	}
 
@@ -233,7 +233,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if err != nil {
 		return exportSnapshot{}, err
 	}
-	operations, err := queryExportSheet(ctx, tx, filteredSheet("Operations", []string{"finding_key", "operation_id", "step_id", "operation_kind", "client_task_id", "client_operation_id", "client_task_revision", "request_hash", "operation_status", "safe_result_summary", "submitted_payload", "canonical_command", "payload_kind", "remote_exit_status", "remote_stderr", "remote_error", "remote_result_truncated", "diagnostic_classification", "submitted_at", "completed_at", "last_checked_at"}, `SELECT o.finding_key, o.operation_id, COALESCE(o.step_id, ''), o.operation_kind, COALESCE(o.client_task_id, ''), COALESCE(o.client_operation_id, ''), COALESCE(o.client_task_revision, 0), COALESCE(o.request_hash, ''), o.operation_status, COALESCE(o.safe_result_summary, ''), COALESCE(o.submitted_payload, ''), COALESCE(o.canonical_command, ''), COALESCE(o.payload_kind, ''), CAST(COALESCE(o.remote_exit_status, '') AS TEXT), COALESCE(o.remote_stderr, ''), COALESCE(o.remote_error, ''), CASE WHEN o.remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(o.diagnostic_classification, ''), COALESCE(o.submitted_at, ''), COALESCE(o.completed_at, ''), COALESCE(o.last_checked_at, '') FROM finding_operations o JOIN findings f ON f.finding_key=o.finding_key WHERE `+filter.Where+` ORDER BY o.submitted_at, o.operation_id`, filter.Args))
+	operations, err := queryExportSheet(ctx, tx, filteredSheet("Operations", []string{"finding_key", "operation_id", "step_id", "operation_kind", "client_task_id", "client_operation_id", "client_task_revision", "request_hash", "operation_status", "safe_result_summary", "submitted_payload", "canonical_command", "payload_kind", "remote_exit_status", "remote_stderr", "remote_error", "remote_result_truncated", "diagnostic_classification", "recommended_next_action", "next_poll_at", "poll_attempt_count", "submitted_at", "completed_at", "last_checked_at"}, `SELECT o.finding_key, o.operation_id, COALESCE(o.step_id, ''), o.operation_kind, COALESCE(o.client_task_id, ''), COALESCE(o.client_operation_id, ''), COALESCE(o.client_task_revision, 0), COALESCE(o.request_hash, ''), o.operation_status, COALESCE(o.safe_result_summary, ''), COALESCE(o.submitted_payload, ''), COALESCE(o.canonical_command, ''), COALESCE(o.payload_kind, ''), CAST(COALESCE(o.remote_exit_status, '') AS TEXT), COALESCE(o.remote_stderr, ''), COALESCE(o.remote_error, ''), CASE WHEN o.remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(o.diagnostic_classification, ''), CASE COALESCE(o.diagnostic_classification, '') WHEN 'completed' THEN 'inspect the finding and complete the step with verification evidence' WHEN 'remote_syntax_error' THEN 'inspect the command and diagnostic, then submit at most one corrected read-only assessment' WHEN 'remote_command_error' THEN 'inspect the operation result before deciding whether to retry or block' WHEN 'target_access_error' THEN 'inspect the operation result before deciding whether to retry or block' WHEN 'proxyma_submission_error' THEN 'wait for the next poll or inspect Proxyma reconciliation; do not classify this as a remote command failure' WHEN 'missing_operation_result' THEN 'wait for the next poll or inspect Proxyma reconciliation; do not classify this as a remote command failure' ELSE 'inspect the operation diagnostics before taking the next workflow action' END, COALESCE(o.next_poll_at, ''), COALESCE(o.poll_attempt_count, 0), COALESCE(o.submitted_at, ''), COALESCE(o.completed_at, ''), COALESCE(o.last_checked_at, '') FROM finding_operations o JOIN findings f ON f.finding_key=o.finding_key WHERE `+filter.Where+` ORDER BY o.submitted_at, o.operation_id`, filter.Args))
 	if err != nil {
 		return exportSnapshot{}, err
 	}
@@ -289,7 +289,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 
 func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (exportSheet, error) {
 	const name = "Harness Context"
-	headers := []string{"finding_key", "workflow_status", "plan_id", "current_step_id", "latest_operation_id", "latest_client_task_id", "latest_client_operation_id", "access_status", "access_reason_code", "inspect_payload_json", "inspect_payload_fields", "database_evidence", "database_remediation", "source_plugin_output", "source_steps_to_remediate", "api_evidence", "api_remediation", "missing_api_fields", "field_mismatches", "latest_operation_status", "safe_result_summary", "diagnostic_classification", "latest_submitted_payload", "latest_canonical_command", "latest_payload_kind", "latest_remote_exit_status", "latest_remote_stderr", "latest_remote_error", "latest_result_truncated", "latest_operation_diagnostic_classification"}
+	headers := []string{"finding_key", "workflow_status", "plan_id", "current_step_id", "latest_operation_id", "latest_client_task_id", "latest_client_operation_id", "access_status", "access_reason_code", "inspect_payload_json", "inspect_payload_fields", "database_evidence", "database_remediation", "source_plugin_output", "source_steps_to_remediate", "api_evidence", "api_remediation", "missing_api_fields", "field_mismatches", "latest_operation_status", "safe_result_summary", "diagnostic_classification", "latest_submitted_payload", "latest_canonical_command", "latest_payload_kind", "latest_remote_exit_status", "latest_remote_stderr", "latest_remote_error", "latest_result_truncated", "latest_operation_diagnostic_classification", "latest_recommended_next_action", "latest_next_poll_at", "latest_poll_attempt_count"}
 	rows, err := tx.QueryContext(ctx, `SELECT `+findingSelectColumns+` FROM findings f WHERE `+filter.Where+` ORDER BY f.updated_at DESC, f.finding_key`, filter.Args...)
 	if err != nil {
 		return exportSheet{}, fmt.Errorf("query export sheet %s: %w", name, err)
@@ -357,6 +357,9 @@ func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (
 			operationContext.RemoteError,
 			operationContext.ResultTruncated,
 			operationContext.DiagnosticClassification,
+			recommendedNextAction(operationContext.DiagnosticClassification),
+			operationContext.NextPollAt,
+			operationContext.PollAttemptCount,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -481,11 +484,13 @@ type exportOperationContext struct {
 	RemoteError              string
 	ResultTruncated          string
 	DiagnosticClassification string
+	NextPollAt               string
+	PollAttemptCount         string
 }
 
 func latestOperationContext(ctx context.Context, tx *sql.Tx, findingKey string) (exportOperationContext, error) {
 	var context exportOperationContext
-	err := tx.QueryRowContext(ctx, `SELECT operation_id, COALESCE(client_task_id,''), COALESCE(client_operation_id,''), operation_status, COALESCE(safe_result_summary,''), COALESCE(submitted_payload,''), COALESCE(canonical_command,''), COALESCE(payload_kind,''), CAST(COALESCE(remote_exit_status, '') AS TEXT), COALESCE(remote_stderr,''), COALESCE(remote_error,''), CASE WHEN remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(diagnostic_classification,'') FROM finding_operations WHERE finding_key=? ORDER BY submitted_at DESC, operation_id DESC LIMIT 1`, findingKey).Scan(&context.ID, &context.ClientTaskID, &context.ClientOperationID, &context.Status, &context.SafeResultSummary, &context.SubmittedPayload, &context.CanonicalCommand, &context.PayloadKind, &context.RemoteExitStatus, &context.RemoteStderr, &context.RemoteError, &context.ResultTruncated, &context.DiagnosticClassification)
+	err := tx.QueryRowContext(ctx, `SELECT operation_id, COALESCE(client_task_id,''), COALESCE(client_operation_id,''), operation_status, COALESCE(safe_result_summary,''), COALESCE(submitted_payload,''), COALESCE(canonical_command,''), COALESCE(payload_kind,''), CAST(COALESCE(remote_exit_status, '') AS TEXT), COALESCE(remote_stderr,''), COALESCE(remote_error,''), CASE WHEN remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(diagnostic_classification,''), COALESCE(next_poll_at,''), COALESCE(poll_attempt_count,0) FROM finding_operations WHERE finding_key=? ORDER BY submitted_at DESC, operation_id DESC LIMIT 1`, findingKey).Scan(&context.ID, &context.ClientTaskID, &context.ClientOperationID, &context.Status, &context.SafeResultSummary, &context.SubmittedPayload, &context.CanonicalCommand, &context.PayloadKind, &context.RemoteExitStatus, &context.RemoteStderr, &context.RemoteError, &context.ResultTruncated, &context.DiagnosticClassification, &context.NextPollAt, &context.PollAttemptCount)
 	if errors.Is(err, sql.ErrNoRows) {
 		return exportOperationContext{Status: "not_found"}, nil
 	}

@@ -297,6 +297,13 @@ func decodeJSON(input io.Reader, target any) error {
 	dec := json.NewDecoder(input)
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(target); err != nil {
+		if strings.Contains(err.Error(), "unknown field") {
+			message := fmt.Sprintf("workflow JSON contains an unsupported field (%s)", err)
+			if strings.Contains(err.Error(), "worker_id") {
+				message = fmt.Sprintf("worker_id is a CLI option and must not be placed in step-result or finding-transition JSON (%s)", err)
+			}
+			return cliErr("invalid_input", message, false)
+		}
 		return err
 	}
 	var extra any
@@ -332,6 +339,10 @@ func writeError(output io.Writer, command string, err error, pretty bool) int {
 	if code == "no_work" {
 		returnCode = 1
 	}
-	_ = writeEnvelope(output, Envelope{ProtocolVersion: ProtocolVersion, OK: false, Command: command, Error: &SafeError{Code: code, Message: err.Error(), Retryable: retryable}}, pretty)
+	var details any
+	if typed, ok := err.(*workflowError); ok {
+		details = typed.Details
+	}
+	_ = writeEnvelope(output, Envelope{ProtocolVersion: ProtocolVersion, OK: false, Command: command, Error: &SafeError{Code: code, Message: err.Error(), Retryable: retryable, Details: details}}, pretty)
 	return returnCode
 }

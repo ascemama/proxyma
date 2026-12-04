@@ -86,8 +86,8 @@ func (s *Service) Claim(ctx context.Context, worker string, lease time.Duration)
 		}
 	}()
 	var key string
-	query := `SELECT finding_key FROM findings WHERE (workflow_status='ready' OR (workflow_status='failed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR workflow_status='verification_pending' OR (workflow_status='in_progress' AND lease_owner=?)) AND (lease_expires_at IS NULL OR lease_expires_at < ? OR lease_owner=?) ORDER BY CASE WHEN cvss_v4_threat_score IS NULL THEN 1 ELSE 0 END, cvss_v4_threat_score DESC, CASE WHEN cvss_v4_base_score IS NULL THEN 1 ELSE 0 END, cvss_v4_base_score DESC, COALESCE(vpr, -1) DESC, COALESCE(epss, -1) DESC, COALESCE(last_observed_at, '') ASC, finding_key LIMIT 1`
-	if err := conn.QueryRowContext(ctx, query, nowText, worker, nowText, worker).Scan(&key); err != nil {
+	query := `SELECT finding_key FROM findings WHERE (workflow_status='ready' OR (workflow_status='failed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR workflow_status='verification_pending' OR (workflow_status='in_progress' AND (lease_owner=? OR lease_expires_at IS NULL OR lease_expires_at < ?))) AND (lease_expires_at IS NULL OR lease_expires_at < ? OR lease_owner=?) ORDER BY CASE WHEN cvss_v4_threat_score IS NULL THEN 1 ELSE 0 END, cvss_v4_threat_score DESC, CASE WHEN cvss_v4_base_score IS NULL THEN 1 ELSE 0 END, cvss_v4_base_score DESC, COALESCE(vpr, -1) DESC, COALESCE(epss, -1) DESC, COALESCE(last_observed_at, '') ASC, finding_key LIMIT 1`
+	if err := conn.QueryRowContext(ctx, query, nowText, worker, nowText, nowText, worker).Scan(&key); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return Finding{}, cliErr("no_work", "no actionable findings", false)
 		}
@@ -111,13 +111,13 @@ func (s *Service) RenewLease(ctx context.Context, key, worker string, lease time
 		lease = 15 * time.Minute
 	}
 	expires := s.now().Add(lease).Format(time.RFC3339Nano)
-	result, err := s.DB.DB.ExecContext(ctx, `UPDATE findings SET lease_expires_at=?, updated_at=? WHERE finding_key=? AND lease_owner=? AND workflow_status='in_progress'`, expires, s.now().Format(time.RFC3339Nano), key, worker)
+	result, err := s.DB.DB.ExecContext(ctx, `UPDATE findings SET lease_expires_at=?, updated_at=? WHERE finding_key=? AND lease_owner=? AND workflow_status IN ('in_progress','waiting_proxyma','verification_pending') AND lease_expires_at IS NOT NULL AND lease_expires_at > ?`, expires, s.now().Format(time.RFC3339Nano), key, worker, s.now().Format(time.RFC3339Nano))
 	if err != nil {
 		return err
 	}
 	count, _ := result.RowsAffected()
 	if count != 1 {
-		return cliErr("lease_conflict", "finding is not leased by this worker", false)
+		return s.leaseConflict(ctx, key, worker, "renew the lease only after the same worker reclaims the finding")
 	}
 	return nil
 }
@@ -129,7 +129,7 @@ func (s *Service) ReleaseLease(ctx context.Context, key, worker string) error {
 	}
 	count, _ := result.RowsAffected()
 	if count != 1 {
-		return cliErr("lease_conflict", "finding is not leased by this worker", false)
+		return s.leaseConflict(ctx, key, worker, "inspect the finding and reclaim it if the lease is expired")
 	}
 	return nil
 }
@@ -199,7 +199,7 @@ func (s *Service) PlanCreate(ctx context.Context, input PlanInput, revise bool) 
 		return nil, err
 	}
 	if strings.TrimSpace(input.WorkerID) == "" || finding.LeaseOwner != input.WorkerID || finding.LeaseExpiresAt == nil || !finding.LeaseExpiresAt.After(s.now()) {
-		return nil, cliErr("lease_conflict", "finding plan must be changed by its active lease owner", false)
+		return nil, s.leaseConflict(ctx, input.FindingKey, input.WorkerID, "inspect the finding and reclaim the lease before changing the plan")
 	}
 	var revision int
 	_ = s.DB.DB.QueryRowContext(ctx, `SELECT COALESCE(MAX(plan_revision), 0) FROM remediation_plans WHERE finding_key=?`, input.FindingKey).Scan(&revision)
@@ -215,7 +215,7 @@ func (s *Service) PlanCreate(ctx context.Context, input PlanInput, revise bool) 
 	}
 	defer tx.Rollback()
 	if revise {
-		if _, err := tx.ExecContext(ctx, `UPDATE remediation_plans SET status='superseded', updated_at=? WHERE finding_key=? AND status='active'`, now, input.FindingKey); err != nil {
+		if _, err := tx.ExecContext(ctx, `UPDATE remediation_plans SET status='superseded', updated_at=? WHERE finding_key=? AND status IN ('active','completed','blocked')`, now, input.FindingKey); err != nil {
 			return nil, err
 		}
 	}
@@ -246,12 +246,36 @@ func cliErr(code, message string, retryable bool) error {
 	return &workflowError{Code: code, Message: message, Retryable: retryable}
 }
 
+func cliErrDetails(code, message string, retryable bool, details any) error {
+	return &workflowError{Code: code, Message: message, Retryable: retryable, Details: details}
+}
+
 type workflowError struct {
 	Code, Message string
 	Retryable     bool
+	Details       any
 }
 
 func (e *workflowError) Error() string { return e.Message }
+
+func (s *Service) leaseConflict(ctx context.Context, key, worker, nextAction string) error {
+	var status, owner string
+	var expires sql.NullString
+	err := s.DB.DB.QueryRowContext(ctx, `SELECT workflow_status, COALESCE(lease_owner,''), lease_expires_at FROM findings WHERE finding_key=?`, key).Scan(&status, &owner, &expires)
+	if errors.Is(err, sql.ErrNoRows) {
+		return cliErr("not_found", "finding was not found", false)
+	}
+	if err != nil {
+		return err
+	}
+	expired := !leaseActive(expires.String, s.now())
+	return cliErrDetails("lease_conflict", "finding lease cannot be changed by this worker", false, map[string]any{
+		"workflow_status":         status,
+		"lease_expired":           expired,
+		"owned_by_worker":         strings.TrimSpace(worker) != "" && owner == worker,
+		"recommended_next_action": nextAction,
+	})
+}
 
 func event(ctx context.Context, db *Database, finding, eventType, message string) error {
 	_, err := db.DB.ExecContext(ctx, `INSERT INTO finding_events(finding_key, event_type, message, created_at) VALUES (?, ?, ?, ?)`, finding, eventType, message, time.Now().UTC().Format(time.RFC3339Nano))

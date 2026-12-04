@@ -26,8 +26,8 @@ func TestFreshDatabaseUsesCurrentSchemaVersion(t *testing.T) {
 	if err := db.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("schema version = %d, want 3", version)
+	if version != 4 {
+		t.Fatalf("schema version = %d, want 4", version)
 	}
 }
 
@@ -91,8 +91,8 @@ func TestOpenDatabaseUpgradesSchemaVersionTwoAdditively(t *testing.T) {
 	if err := db.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("schema version=%d, want 3", version)
+	if version != 4 {
+		t.Fatalf("schema version=%d, want 4", version)
 	}
 	var columnCount int
 	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('finding_operations') WHERE name='submitted_payload'`).Scan(&columnCount); err != nil {
@@ -100,6 +100,12 @@ func TestOpenDatabaseUpgradesSchemaVersionTwoAdditively(t *testing.T) {
 	}
 	if columnCount != 1 {
 		t.Fatal("schema v2 database was not upgraded with operation diagnostics")
+	}
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('finding_operations') WHERE name='next_poll_at'`).Scan(&columnCount); err != nil {
+		t.Fatal(err)
+	}
+	if columnCount != 1 {
+		t.Fatal("schema v2 database was not upgraded with polling state")
 	}
 }
 

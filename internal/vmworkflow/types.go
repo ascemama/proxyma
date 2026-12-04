@@ -3,7 +3,7 @@ package vmworkflow
 import "time"
 
 const (
-	SchemaVersion   = "3"
+	SchemaVersion   = "4"
 	ProtocolVersion = "1"
 )
 
@@ -24,6 +24,7 @@ type SafeError struct {
 	Message   string `json:"message"`
 	Retryable bool   `json:"retryable,omitempty"`
 	Hint      string `json:"hint,omitempty"`
+	Details   any    `json:"details,omitempty"`
 }
 
 type Finding struct {
@@ -82,14 +83,15 @@ type OperationInput struct {
 }
 
 type OperationDiagnostics struct {
-	SubmittedPayload string `json:"submitted_payload,omitempty"`
-	CanonicalCommand string `json:"canonical_command,omitempty"`
-	PayloadKind      string `json:"payload_kind,omitempty"`
-	RemoteExitStatus *int   `json:"remote_exit_status,omitempty"`
-	RemoteStderr     string `json:"remote_stderr,omitempty"`
-	RemoteError      string `json:"remote_error,omitempty"`
-	ResultTruncated  bool   `json:"result_truncated"`
-	DiagnosticClass  string `json:"diagnostic_classification,omitempty"`
+	SubmittedPayload      string `json:"submitted_payload,omitempty"`
+	CanonicalCommand      string `json:"canonical_command,omitempty"`
+	PayloadKind           string `json:"payload_kind,omitempty"`
+	RemoteExitStatus      *int   `json:"remote_exit_status,omitempty"`
+	RemoteStderr          string `json:"remote_stderr,omitempty"`
+	RemoteError           string `json:"remote_error,omitempty"`
+	ResultTruncated       bool   `json:"result_truncated"`
+	DiagnosticClass       string `json:"diagnostic_classification,omitempty"`
+	RecommendedNextAction string `json:"recommended_next_action,omitempty"`
 }
 
 type StatusSummary struct {

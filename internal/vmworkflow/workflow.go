@@ -38,14 +38,19 @@ func (s *Service) Step(ctx context.Context, action, stepID, summary, evidence, w
 	}
 	var findingKey string
 	var leaseExpires sql.NullString
-	if err := tx.QueryRowContext(ctx, `SELECT f.finding_key, f.lease_expires_at FROM findings f JOIN remediation_plans p ON p.finding_key=f.finding_key WHERE p.plan_id=? AND f.lease_owner=?`, step.PlanID, worker).Scan(&findingKey, &leaseExpires); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT f.finding_key, f.lease_expires_at FROM findings f JOIN remediation_plans p ON p.finding_key=f.finding_key WHERE p.plan_id=?`, step.PlanID).Scan(&findingKey, &leaseExpires); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return Step{}, cliErr("lease_conflict", "finding is not leased by this worker", false)
+			return Step{}, cliErr("not_found", "finding for the step was not found", false)
 		}
 		return Step{}, err
 	}
-	if !leaseActive(leaseExpires.String, s.now()) {
-		return Step{}, cliErr("lease_conflict", "finding lease has expired", false)
+	var leaseOwner string
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(lease_owner,'') FROM findings WHERE finding_key=?`, findingKey).Scan(&leaseOwner); err != nil {
+		return Step{}, err
+	}
+	if leaseOwner != worker || !leaseActive(leaseExpires.String, s.now()) {
+		_ = tx.Rollback()
+		return Step{}, s.leaseConflict(ctx, findingKey, worker, "reclaim the expired finding lease before changing the step")
 	}
 	status := step.Status
 	switch action {
@@ -60,6 +65,18 @@ func (s *Service) Step(ctx context.Context, action, stepID, summary, evidence, w
 		}
 		if strings.TrimSpace(summary) == "" || strings.TrimSpace(evidence) == "" {
 			return Step{}, cliErr("invalid_input", "completed steps require result_summary and verification_evidence", false)
+		}
+		if step.OperationID != "" {
+			var operationStatus, operationSummary, diagnosticClass string
+			if err := tx.QueryRowContext(ctx, `SELECT operation_status, COALESCE(safe_result_summary,''), COALESCE(diagnostic_classification,'') FROM finding_operations WHERE operation_id=?`, step.OperationID).Scan(&operationStatus, &operationSummary, &diagnosticClass); err != nil {
+				if errors.Is(err, sql.ErrNoRows) {
+					return Step{}, cliErr("step_operation_incomplete", "step cannot complete because its linked operation was not found", true)
+				}
+				return Step{}, err
+			}
+			if operationStatus != "completed" || strings.TrimSpace(operationSummary) == "" || diagnosticClass != "completed" {
+				return Step{}, cliErrDetails("step_operation_incomplete", "step cannot complete until its linked operation has a usable completed result", true, map[string]any{"operation_id": step.OperationID, "operation_status": operationStatus, "diagnostic_classification": diagnosticClass, "recommended_next_action": "inspect the operation before completing this step"})
+			}
 		}
 		status = "completed"
 	case "block":
@@ -93,7 +110,28 @@ func (s *Service) Step(ctx context.Context, action, stepID, summary, evidence, w
 	if status == "blocked" {
 		nextStatus = "blocked"
 	}
-	if _, err := tx.ExecContext(ctx, `UPDATE findings SET workflow_status=?, current_step_id=?, updated_at=? WHERE finding_key=?`, nextStatus, stepID, now, findingKey); err != nil {
+	findingUpdate := `UPDATE findings SET workflow_status=?, current_step_id=?, updated_at=? WHERE finding_key=?`
+	var findingArgs []any = []any{nextStatus, stepID, now, findingKey}
+	if status == "blocked" {
+		findingUpdate = `UPDATE findings SET workflow_status=?, current_step_id=?, lease_owner=NULL, lease_expires_at=NULL, updated_at=? WHERE finding_key=?`
+		findingArgs = []any{nextStatus, stepID, now, findingKey}
+	}
+	if _, err := tx.ExecContext(ctx, findingUpdate, findingArgs...); err != nil {
+		return Step{}, err
+	}
+	planStatus := "active"
+	if status == "blocked" {
+		planStatus = "blocked"
+	} else {
+		var incomplete int
+		if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM remediation_steps WHERE plan_id=? AND status NOT IN ('completed','skipped')`, step.PlanID).Scan(&incomplete); err != nil {
+			return Step{}, err
+		}
+		if incomplete == 0 {
+			planStatus = "completed"
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE remediation_plans SET status=?, updated_at=? WHERE plan_id=?`, planStatus, now, step.PlanID); err != nil {
 		return Step{}, err
 	}
 	if _, err := tx.ExecContext(ctx, `INSERT INTO finding_events(finding_key, plan_id, step_id, event_type, message, created_at) VALUES (?, ?, ?, ?, ?, ?)`, findingKey, step.PlanID, stepID, "step_"+action, summary, now); err != nil {
@@ -131,23 +169,27 @@ func (s *Service) FindingTransition(ctx context.Context, key, target, reason, ne
 	}
 	if target == "resolve" {
 		if strings.TrimSpace(worker) == "" || current.LeaseOwner != worker || current.LeaseExpiresAt == nil || !current.LeaseExpiresAt.After(s.now()) {
-			return cliErr("lease_conflict", "finding must be resolved by its active lease owner", false)
+			return s.leaseConflict(ctx, key, worker, "inspect the finding and reclaim the lease before resolving it")
 		}
 		var steps, pending, verified int
-		if err := s.DB.DB.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(SUM(CASE WHEN status IN ('pending','running') THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN status='completed' AND TRIM(COALESCE(verification_evidence,''))<>'' THEN 1 ELSE 0 END), 0) FROM remediation_steps WHERE plan_id=?`, current.PlanID).Scan(&steps, &pending, &verified); err != nil {
+		if current.PlanID == "" {
+			return cliErr("invalid_transition", "finding requires completed remediation and verification evidence before resolution", false)
+		}
+		var planStatus string
+		if err := s.DB.DB.QueryRowContext(ctx, `SELECT p.status, COUNT(s.step_id), COALESCE(SUM(CASE WHEN s.status IN ('pending','running') THEN 1 ELSE 0 END), 0), COALESCE(SUM(CASE WHEN s.status='completed' AND TRIM(COALESCE(s.verification_evidence,''))<>'' THEN 1 ELSE 0 END), 0) FROM remediation_plans p LEFT JOIN remediation_steps s ON s.plan_id=p.plan_id WHERE p.plan_id=? GROUP BY p.status`, current.PlanID).Scan(&planStatus, &steps, &pending, &verified); err != nil {
 			return err
 		}
-		if current.PlanID == "" || steps == 0 || pending > 0 || verified == 0 {
+		if current.PlanID == "" || (planStatus != "active" && planStatus != "completed") || steps == 0 || pending > 0 || verified == 0 {
 			return cliErr("invalid_transition", "finding requires completed remediation and verification evidence before resolution", false)
 		}
 	}
 	if target != "requeue" && target != "resolve" {
 		if strings.TrimSpace(worker) == "" || current.LeaseOwner != worker || current.LeaseExpiresAt == nil || !current.LeaseExpiresAt.After(s.now()) {
-			return cliErr("lease_conflict", "finding must be changed by its active lease owner", false)
+			return s.leaseConflict(ctx, key, worker, "inspect the finding and reclaim the lease before changing it")
 		}
 	}
 	if target == "requeue" && current.LeaseOwner != "" && (strings.TrimSpace(worker) == "" || current.LeaseOwner != worker) {
-		return cliErr("lease_conflict", "leased finding must be requeued by its lease owner", false)
+		return s.leaseConflict(ctx, key, worker, "wait for the lease to expire or ask its owner to requeue the finding")
 	}
 	if target != "requeue" && strings.TrimSpace(reason) == "" {
 		return cliErr("invalid_input", "a reason is required", false)
@@ -191,10 +233,7 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 		return nil, err
 	}
 	if strings.TrimSpace(input.WorkerID) == "" || finding.LeaseOwner != input.WorkerID || finding.LeaseExpiresAt == nil || !finding.LeaseExpiresAt.After(s.now()) {
-		return nil, cliErr("lease_conflict", "finding must be operated by its active lease owner", false)
-	}
-	if finding.WorkflowStatus != "in_progress" && finding.WorkflowStatus != "verification_pending" {
-		return nil, cliErr("invalid_transition", "finding must be claimed before an operation", false)
+		return nil, s.leaseConflict(ctx, input.FindingKey, input.WorkerID, "inspect the finding and reclaim the lease before submitting an operation")
 	}
 	target := clientcli.Target{IP: finding.AssetIP}
 	if target.IP == "" {
@@ -204,16 +243,40 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 		return nil, cliErr("target_unavailable", "finding has no IP or DNS target", false)
 	}
 	requestHash := fmt.Sprintf("%x", sha256Bytes([]byte(strings.Join([]string{input.FindingKey, input.StepID, input.OperationKind, input.Payload, input.Reasoning}, "\x00"))))
+	tx, err := s.DB.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
 	var existingID, existingStatus string
-	if err := s.DB.DB.QueryRowContext(ctx, `SELECT operation_id, operation_status FROM finding_operations WHERE finding_key=? AND step_id=? AND request_hash=? ORDER BY submitted_at DESC LIMIT 1`, input.FindingKey, input.StepID, requestHash).Scan(&existingID, &existingStatus); err == nil {
+	if err := tx.QueryRowContext(ctx, `SELECT operation_id, operation_status FROM finding_operations WHERE finding_key=? AND step_id=? AND request_hash=? ORDER BY submitted_at DESC LIMIT 1`, input.FindingKey, input.StepID, requestHash).Scan(&existingID, &existingStatus); err == nil {
 		return map[string]any{"operation_id": existingID, "operation_status": existingStatus, "replayed": true}, nil
+	}
+	if err := tx.QueryRowContext(ctx, `SELECT operation_id, operation_status FROM finding_operations WHERE finding_key=? AND step_id=? AND operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') ORDER BY COALESCE(submitted_at, '' ) DESC, operation_id DESC LIMIT 1`, input.FindingKey, input.StepID).Scan(&existingID, &existingStatus); err == nil {
+		return nil, cliErrDetails("operation_pending", "an active operation already exists for this finding step", true, map[string]any{"operation_id": existingID, "operation_status": existingStatus, "recommended_next_action": "inspect or pulse the existing operation before creating another"})
+	}
+	if finding.WorkflowStatus != "in_progress" && finding.WorkflowStatus != "verification_pending" {
+		return nil, cliErr("invalid_transition", "finding must be claimed before an operation", false)
+	}
+	var stepStatus string
+	if err := tx.QueryRowContext(ctx, `SELECT status FROM remediation_steps WHERE step_id=? AND EXISTS (SELECT 1 FROM remediation_plans p WHERE p.plan_id=remediation_steps.plan_id AND p.finding_key=?)`, input.StepID, input.FindingKey).Scan(&stepStatus); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, cliErr("not_found", "step was not found for this finding", false)
+		}
+		return nil, err
+	}
+	if stepStatus == "completed" || stepStatus == "skipped" || stepStatus == "blocked" {
+		return nil, cliErr("invalid_transition", "operation cannot be created for a completed, skipped, or blocked step", false)
 	}
 	operationID := uuid.NewString()
 	now := s.now().Format(time.RFC3339Nano)
-	if _, err := s.DB.DB.ExecContext(ctx, `INSERT INTO finding_operations(operation_id, finding_key, step_id, operation_kind, request_hash, submitted_payload, operation_status, last_checked_at) VALUES (?, ?, ?, ?, ?, ?, 'prepared', ?)`, operationID, input.FindingKey, input.StepID, nullable(input.OperationKind), requestHash, input.Payload, now); err != nil {
+	if _, err := tx.ExecContext(ctx, `INSERT INTO finding_operations(operation_id, finding_key, step_id, operation_kind, request_hash, submitted_payload, operation_status, last_checked_at) VALUES (?, ?, ?, ?, ?, ?, 'prepared', ?)`, operationID, input.FindingKey, input.StepID, nullable(input.OperationKind), requestHash, input.Payload, now); err != nil {
 		return nil, err
 	}
-	if _, err := s.DB.DB.ExecContext(ctx, `UPDATE remediation_steps SET status='running', operation_id=? WHERE step_id=?`, operationID, input.StepID); err != nil {
+	if _, err := tx.ExecContext(ctx, `UPDATE remediation_steps SET status='running', operation_id=? WHERE step_id=?`, operationID, input.StepID); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	if s.Proxy == nil {
@@ -221,23 +284,20 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 	}
 	envelope, err := s.Proxy.Submit(ctx, clientcli.SubmitInput{UserGoal: input.Reasoning, Target: target, Payload: input.Payload, Reasoning: input.Reasoning, HarnessName: "proxyma-client-vm-workflow", Metadata: map[string]any{"proxyma_client_vm_workflow_operation_id": operationID, "finding_key": input.FindingKey, "step_id": input.StepID}})
 	if err != nil {
-		code, retryable := proxymaError(err)
-		status := "failed"
-		if retryable {
-			status = "waiting_proxyma"
-		}
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_error=?, diagnostic_classification=?, last_checked_at=? WHERE operation_id=?`, status, err.Error(), err.Error(), "proxyma_submission_error", s.now().Format(time.RFC3339Nano), operationID)
+		code, _ := proxymaError(err)
+		status := "waiting_proxyma"
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_error=?, diagnostic_classification=?, next_poll_at=?, poll_attempt_count=0, last_checked_at=? WHERE operation_id=?`, status, err.Error(), err.Error(), "proxyma_submission_error", s.now().Add(minPollInterval).Format(time.RFC3339Nano), s.now().Format(time.RFC3339Nano), operationID)
 		if code == "not_found" {
 			_ = s.FindingTransition(ctx, input.FindingKey, "block", "proxyma_access_unavailable", "provide or authorize Proxyma access", input.WorkerID)
 		}
 		return nil, err
 	}
 	if envelope.Task == nil || len(envelope.Task.Operations) == 0 {
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status='failed', safe_result_summary=?, remote_error=?, diagnostic_classification='proxyma_submission_error', last_checked_at=? WHERE operation_id=?`, "proxyma_invalid_response: Proxyma client did not return durable task state", "Proxyma client did not return durable task state", s.now().Format(time.RFC3339Nano), operationID)
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status='waiting_proxyma', safe_result_summary=?, remote_error=?, diagnostic_classification='proxyma_submission_error', next_poll_at=?, poll_attempt_count=0, last_checked_at=? WHERE operation_id=?`, "proxyma_invalid_response: Proxyma client did not return durable task state", "Proxyma client did not return durable task state", s.now().Add(minPollInterval).Format(time.RFC3339Nano), s.now().Format(time.RFC3339Nano), operationID)
 		return nil, cliErr("proxyma_invalid_response", "Proxyma client did not return durable task state", true)
 	}
 	operation := envelope.Task.Operations[len(envelope.Task.Operations)-1]
-	_, err = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET client_task_id=?, client_operation_id=?, client_task_revision=?, canonical_command=?, payload_kind=?, operation_status='waiting_proxyma', submitted_at=?, last_checked_at=? WHERE operation_id=?`, envelope.Task.ClientTaskID, operation.OperationID, envelope.Task.Revision, operation.CanonicalCommand, operation.PayloadKind, now, now, operationID)
+	_, err = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET client_task_id=?, client_operation_id=?, client_task_revision=?, canonical_command=?, payload_kind=?, operation_status='waiting_proxyma', next_poll_at=?, poll_attempt_count=0, submitted_at=?, last_checked_at=? WHERE operation_id=?`, envelope.Task.ClientTaskID, operation.OperationID, envelope.Task.Revision, operation.CanonicalCommand, operation.PayloadKind, s.now().Add(minPollInterval).Format(time.RFC3339Nano), now, now, operationID)
 	if err != nil {
 		return nil, err
 	}
@@ -261,23 +321,62 @@ func leaseActive(value string, now time.Time) bool {
 }
 
 func (s *Service) Pulse(ctx context.Context) (map[string]any, error) {
+	result := map[string]any{"poll_deferred": false, "changed_operations": []map[string]any{}}
 	if s.Proxy != nil {
-		envelope, err := s.Proxy.Resume(ctx)
-		if err != nil {
+		var nextPoll sql.NullString
+		var due int
+		now := s.now().Format(time.RFC3339Nano)
+		if err := s.DB.DB.QueryRowContext(ctx, `SELECT COUNT(*), MIN(next_poll_at) FROM finding_operations WHERE operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') AND (next_poll_at IS NULL OR next_poll_at <= ?)`, now).Scan(&due, &nextPoll); err != nil {
 			return nil, err
 		}
-		for _, task := range envelope.Tasks {
-			s.reconcileTask(ctx, task)
+		if due == 0 {
+			result["poll_deferred"] = true
+			var scheduled sql.NullString
+			if err := s.DB.DB.QueryRowContext(ctx, `SELECT MIN(next_poll_at) FROM finding_operations WHERE operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') AND next_poll_at IS NOT NULL`, &scheduled).Scan(&scheduled); err == nil && scheduled.Valid {
+				result["next_poll_at"] = scheduled.String
+			}
+		} else {
+			envelope, err := s.Proxy.Resume(ctx)
+			if err != nil {
+				return nil, err
+			}
+			for _, task := range envelope.Tasks {
+				changed := s.reconcileTask(ctx, task)
+				result["changed_operations"] = append(result["changed_operations"].([]map[string]any), changed...)
+			}
+			var scheduled sql.NullString
+			if err := s.DB.DB.QueryRowContext(ctx, `SELECT MIN(next_poll_at) FROM finding_operations WHERE operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') AND next_poll_at IS NOT NULL`, &scheduled).Scan(&scheduled); err == nil && scheduled.Valid {
+				result["next_poll_at"] = scheduled.String
+			}
 		}
 	}
 	status, err := s.Status(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"action_required": status.ActionRequired, "status": status}, nil
+	result["action_required"] = status.ActionRequired
+	result["status"] = status
+	return result, nil
 }
 
-func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) {
+const (
+	minPollInterval = 5 * time.Second
+	maxPollInterval = 60 * time.Second
+)
+
+func pollInterval(attempts int) time.Duration {
+	interval := minPollInterval
+	for i := 0; i < attempts; i++ {
+		interval *= 2
+		if interval >= maxPollInterval {
+			return maxPollInterval
+		}
+	}
+	return interval
+}
+
+func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) []map[string]any {
+	var changed []map[string]any
 	for _, operation := range task.Operations {
 		var workflowID string
 		if operation.Metadata != nil {
@@ -288,16 +387,29 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) {
 		if workflowID == "" {
 			continue
 		}
-		status := "waiting_proxyma"
-		if operation.Phase == "completed" || task.Status == "pending" {
-			status = "completed"
-		}
-		if operation.Phase == "blocked" || task.Status == "blocked" || task.Status == "failed" {
-			status = "failed"
-		}
 		now := s.now().Format(time.RFC3339Nano)
 		diagnostics := operationDiagnostics(operation, task)
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_exit_status=?, remote_stderr=?, remote_error=?, remote_result_truncated=?, diagnostic_classification=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, diagnostics.Summary, nullableInt(diagnostics.ExitStatus), nullable(diagnostics.Stderr), nullable(diagnostics.Error), boolInt(diagnostics.Truncated), diagnostics.Classification, status, now, now, workflowID)
+		status := "waiting_proxyma"
+		terminal := false
+		if diagnostics.Classification == "completed" {
+			status, terminal = "completed", true
+		} else if diagnostics.Classification == "remote_syntax_error" || diagnostics.Classification == "remote_command_error" || diagnostics.Classification == "target_access_error" {
+			status, terminal = "failed", true
+		}
+		var oldStatus, oldClass string
+		var attempts int
+		_ = s.DB.DB.QueryRowContext(ctx, `SELECT operation_status, COALESCE(diagnostic_classification,''), COALESCE(poll_attempt_count,0) FROM finding_operations WHERE operation_id=?`, workflowID).Scan(&oldStatus, &oldClass, &attempts)
+		nextPoll := s.now().Add(pollInterval(attempts + 1)).Format(time.RFC3339Nano)
+		if terminal {
+			nextPoll = ""
+			attempts = 0
+		} else {
+			attempts++
+		}
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_exit_status=?, remote_stderr=?, remote_error=?, remote_result_truncated=?, diagnostic_classification=?, next_poll_at=NULLIF(?, ''), poll_attempt_count=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, diagnostics.Summary, nullableInt(diagnostics.ExitStatus), nullable(diagnostics.Stderr), nullable(diagnostics.Error), boolInt(diagnostics.Truncated), diagnostics.Classification, nextPoll, attempts, status, now, now, workflowID)
+		if oldStatus != status || oldClass != diagnostics.Classification {
+			changed = append(changed, map[string]any{"operation_id": workflowID, "operation_status": status, "diagnostic_classification": diagnostics.Classification, "remote_exit_status": diagnostics.ExitStatus, "remote_stderr": diagnostics.Stderr, "remote_error": diagnostics.Error, "safe_result_summary": diagnostics.Summary, "recommended_next_action": diagnostics.RecommendedNextAction})
+		}
 		var findingKey string
 		if s.DB.DB.QueryRowContext(ctx, `SELECT finding_key FROM finding_operations WHERE operation_id=?`, workflowID).Scan(&findingKey) == nil {
 			if status == "completed" {
@@ -305,9 +417,10 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) {
 				_ = event(ctx, s.DB, findingKey, "operation_completed", "Proxyma operation completed; verification required")
 			}
 			if status == "failed" {
-				_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='failed', blocked_reason=?, required_next_action=?, updated_at=? WHERE finding_key=?`, "Proxyma operation failed", "inspect the Proxyma result before retrying", now, findingKey)
+				_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='failed', blocked_reason=?, required_next_action=?, lease_owner=NULL, lease_expires_at=NULL, updated_at=? WHERE finding_key=?`, diagnostics.Classification, diagnostics.RecommendedNextAction, now, findingKey)
 				_ = event(ctx, s.DB, findingKey, "operation_failed", "Proxyma operation failed")
 			}
 		}
 	}
+	return changed
 }
