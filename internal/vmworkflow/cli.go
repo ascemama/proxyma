@@ -27,7 +27,7 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	flags.StringVar(&o.db, "db", os.Getenv("PROXYMA_CLIENT_VM_WORKFLOW_DB"), "workflow SQLite database")
 	flags.StringVar(&o.proxyConfig, "proxyma-config", "", "Proxyma client configuration")
 	flags.StringVar(&o.profile, "profile", "", "import profile")
-	flags.StringVar(&o.input, "input", "", "JSON or report input")
+	flags.StringVar(&o.input, "input", "", "JSON input path, report/backup path, or - for JSON on stdin")
 	flags.StringVar(&o.worker, "worker-id", "", "worker identity")
 	flags.StringVar(&o.finding, "finding-key", "", "finding key")
 	flags.StringVar(&o.step, "step-id", "", "step ID")
@@ -98,6 +98,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		if o.profile == "" || o.input == "" {
 			return writeError(stdout, command, fmt.Errorf("import requires --profile and --input"), o.pretty)
 		}
+		if o.input == "-" {
+			return writeError(stdout, command, fmt.Errorf("import requires a report path; --input - is supported only for JSON workflow input"), o.pretty)
+		}
 		data, err = ImportReport(ctx, db, o.profile, o.input)
 	case "reconcile-access":
 		data, err = service.ReconcileAccess(ctx)
@@ -155,6 +158,9 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "restore":
 		if o.input == "" {
 			return writeError(stdout, command, fmt.Errorf("restore requires --input backup path"), o.pretty)
+		}
+		if o.input == "-" {
+			return writeError(stdout, command, fmt.Errorf("restore requires a backup path; --input - is supported only for JSON workflow input"), o.pretty)
 		}
 		if err := db.Close(); err != nil {
 			return writeError(stdout, command, err, o.pretty)
@@ -277,13 +283,30 @@ func readJSON(path string, target any) error {
 	if strings.TrimSpace(path) == "" {
 		return fmt.Errorf("--input is required")
 	}
+	if path == "-" {
+		return decodeJSON(os.Stdin, target)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(data)))
+	return decodeJSON(strings.NewReader(string(data)), target)
+}
+
+func decodeJSON(input io.Reader, target any) error {
+	dec := json.NewDecoder(input)
 	dec.DisallowUnknownFields()
-	return dec.Decode(target)
+	if err := dec.Decode(target); err != nil {
+		return err
+	}
+	var extra any
+	if err := dec.Decode(&extra); err != io.EOF {
+		if err == nil {
+			return fmt.Errorf("--input must contain exactly one JSON value")
+		}
+		return err
+	}
+	return nil
 }
 func writeEnvelope(output io.Writer, value Envelope, pretty bool) int {
 	encoder := json.NewEncoder(output)
