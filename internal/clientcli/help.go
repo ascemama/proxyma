@@ -102,7 +102,7 @@ func helpFor(command string) (*HelpInfo, bool) {
 				{Name: "expected_revision", Type: "integer", Description: "Required with client_task_id; use the latest returned task revision."},
 				{Name: "user_goal", Type: "string", Description: "Required for a new task."},
 				{Name: "target", Type: "object", Required: true, Description: "Exactly one of hostname or ip."},
-				{Name: "payload", Type: "string", Required: true, Description: "Remote payload only; never an SSH or WinRM wrapper."},
+				{Name: "payload", Type: "string", Required: true, Description: "Exact remote shell or PowerShell command only; never prose, markdown, or an SSH/WinRM wrapper."},
 				{Name: "reasoning", Type: "string", Required: true, Description: "Why this operation is necessary."},
 				{Name: "harness_name", Type: "string", Required: true, Description: "Harness identifier, for example codex or claude-code."},
 				{Name: "metadata", Type: "object", Description: "Optional non-secret metadata."},
@@ -114,7 +114,7 @@ func helpFor(command string) (*HelpInfo, bool) {
 				"reasoning":    "Answer the user's uptime question",
 				"harness_name": "<harness-name>",
 			},
-			Notes: []string{"Use --input - to read exactly one JSON object from stdin.", "For an existing task, copy output revision into input expected_revision."},
+			Notes: []string{"Use --input - to read exactly one JSON object from stdin.", "For an existing task, copy output revision into input expected_revision.", "The payload is concatenated with Proxyma's canonical transport prefix; do not include ssh, winrm, winrs, Command:, markdown fences, or natural-language instructions in it. Put the explanation in reasoning."},
 		}, true
 	case "task-update":
 		return &HelpInfo{

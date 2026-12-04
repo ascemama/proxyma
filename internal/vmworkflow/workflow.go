@@ -183,6 +183,9 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 	if strings.TrimSpace(input.FindingKey) == "" || strings.TrimSpace(input.StepID) == "" || strings.TrimSpace(input.OperationKind) == "" || strings.TrimSpace(input.Payload) == "" || strings.TrimSpace(input.Reasoning) == "" {
 		return nil, cliErr("invalid_input", "finding_key, step_id, operation_kind, payload, and reasoning are required", false)
 	}
+	if err := validateOperationPayload(input.Payload); err != nil {
+		return nil, cliErr("invalid_payload", err.Error(), false)
+	}
 	finding, err := s.ShowFinding(ctx, input.FindingKey)
 	if err != nil {
 		return nil, err
@@ -207,7 +210,7 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 	}
 	operationID := uuid.NewString()
 	now := s.now().Format(time.RFC3339Nano)
-	if _, err := s.DB.DB.ExecContext(ctx, `INSERT INTO finding_operations(operation_id, finding_key, step_id, operation_kind, request_hash, operation_status, last_checked_at) VALUES (?, ?, ?, ?, ?, 'prepared', ?)`, operationID, input.FindingKey, input.StepID, nullable(input.OperationKind), requestHash, now); err != nil {
+	if _, err := s.DB.DB.ExecContext(ctx, `INSERT INTO finding_operations(operation_id, finding_key, step_id, operation_kind, request_hash, submitted_payload, operation_status, last_checked_at) VALUES (?, ?, ?, ?, ?, ?, 'prepared', ?)`, operationID, input.FindingKey, input.StepID, nullable(input.OperationKind), requestHash, input.Payload, now); err != nil {
 		return nil, err
 	}
 	if _, err := s.DB.DB.ExecContext(ctx, `UPDATE remediation_steps SET status='running', operation_id=? WHERE step_id=?`, operationID, input.StepID); err != nil {
@@ -223,17 +226,18 @@ func (s *Service) ExecuteOperation(ctx context.Context, input OperationInput) (m
 		if retryable {
 			status = "waiting_proxyma"
 		}
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, last_checked_at=? WHERE operation_id=?`, status, err.Error(), s.now().Format(time.RFC3339Nano), operationID)
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_error=?, diagnostic_classification=?, last_checked_at=? WHERE operation_id=?`, status, err.Error(), err.Error(), "proxyma_submission_error", s.now().Format(time.RFC3339Nano), operationID)
 		if code == "not_found" {
 			_ = s.FindingTransition(ctx, input.FindingKey, "block", "proxyma_access_unavailable", "provide or authorize Proxyma access", input.WorkerID)
 		}
 		return nil, err
 	}
 	if envelope.Task == nil || len(envelope.Task.Operations) == 0 {
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status='failed', safe_result_summary=?, remote_error=?, diagnostic_classification='proxyma_submission_error', last_checked_at=? WHERE operation_id=?`, "proxyma_invalid_response: Proxyma client did not return durable task state", "Proxyma client did not return durable task state", s.now().Format(time.RFC3339Nano), operationID)
 		return nil, cliErr("proxyma_invalid_response", "Proxyma client did not return durable task state", true)
 	}
 	operation := envelope.Task.Operations[len(envelope.Task.Operations)-1]
-	_, err = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET client_task_id=?, client_operation_id=?, client_task_revision=?, operation_status='waiting_proxyma', submitted_at=?, last_checked_at=? WHERE operation_id=?`, envelope.Task.ClientTaskID, operation.OperationID, envelope.Task.Revision, now, now, operationID)
+	_, err = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET client_task_id=?, client_operation_id=?, client_task_revision=?, canonical_command=?, payload_kind=?, operation_status='waiting_proxyma', submitted_at=?, last_checked_at=? WHERE operation_id=?`, envelope.Task.ClientTaskID, operation.OperationID, envelope.Task.Revision, operation.CanonicalCommand, operation.PayloadKind, now, now, operationID)
 	if err != nil {
 		return nil, err
 	}
@@ -292,7 +296,8 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) {
 			status = "failed"
 		}
 		now := s.now().Format(time.RFC3339Nano)
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, task.FinalSummary, status, now, now, workflowID)
+		diagnostics := operationDiagnostics(operation, task)
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_exit_status=?, remote_stderr=?, remote_error=?, remote_result_truncated=?, diagnostic_classification=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, diagnostics.Summary, nullableInt(diagnostics.ExitStatus), nullable(diagnostics.Stderr), nullable(diagnostics.Error), boolInt(diagnostics.Truncated), diagnostics.Classification, status, now, now, workflowID)
 		var findingKey string
 		if s.DB.DB.QueryRowContext(ctx, `SELECT finding_key FROM finding_operations WHERE operation_id=?`, workflowID).Scan(&findingKey) == nil {
 			if status == "completed" {

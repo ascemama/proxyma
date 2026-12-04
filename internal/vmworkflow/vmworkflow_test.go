@@ -315,7 +315,7 @@ func TestRestoreValidatesAndAtomicallyReplacesDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if diagnostics["schema_version"] != 2 {
+	if diagnostics["schema_version"] != 3 {
 		t.Fatalf("unexpected diagnostics: %#v", diagnostics)
 	}
 }

@@ -69,6 +69,13 @@ func TestRunExportCreatesWorkbookCSVAndReadOnlySnapshot(t *testing.T) {
 	if !strings.Contains(contextRows[1][9], `"evidence"`) || !strings.Contains(contextRows[1][9], `"remediation"`) || contextRows[1][15] == "" || contextRows[1][16] == "" {
 		t.Fatalf("Harness Context did not preserve API finding context: %#v", contextRows[1])
 	}
+	operationRows, err := file.GetRows("Operations")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(operationRows) == 0 || operationRows[0][10] != "submitted_payload" || operationRows[0][17] != "diagnostic_classification" {
+		t.Fatalf("Operations sheet did not expose payload diagnostics: %#v", operationRows)
+	}
 	mappingRows, err := file.GetRows("Harness Field Mapping")
 	if err != nil {
 		t.Fatal(err)

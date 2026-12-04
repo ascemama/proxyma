@@ -215,7 +215,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if version == 1 {
 		return exportSnapshot{}, fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
 	}
-	if version != 2 {
+	if version != 3 {
 		return exportSnapshot{}, fmt.Errorf("unsupported workflow schema version %d; expected %s", version, SchemaVersion)
 	}
 
@@ -233,7 +233,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 	if err != nil {
 		return exportSnapshot{}, err
 	}
-	operations, err := queryExportSheet(ctx, tx, filteredSheet("Operations", []string{"finding_key", "operation_id", "step_id", "operation_kind", "client_task_id", "client_operation_id", "client_task_revision", "request_hash", "operation_status", "safe_result_summary", "submitted_at", "completed_at", "last_checked_at"}, `SELECT o.finding_key, o.operation_id, COALESCE(o.step_id, ''), o.operation_kind, COALESCE(o.client_task_id, ''), COALESCE(o.client_operation_id, ''), COALESCE(o.client_task_revision, 0), COALESCE(o.request_hash, ''), o.operation_status, COALESCE(o.safe_result_summary, ''), COALESCE(o.submitted_at, ''), COALESCE(o.completed_at, ''), COALESCE(o.last_checked_at, '') FROM finding_operations o JOIN findings f ON f.finding_key=o.finding_key WHERE `+filter.Where+` ORDER BY o.submitted_at, o.operation_id`, filter.Args))
+	operations, err := queryExportSheet(ctx, tx, filteredSheet("Operations", []string{"finding_key", "operation_id", "step_id", "operation_kind", "client_task_id", "client_operation_id", "client_task_revision", "request_hash", "operation_status", "safe_result_summary", "submitted_payload", "canonical_command", "payload_kind", "remote_exit_status", "remote_stderr", "remote_error", "remote_result_truncated", "diagnostic_classification", "submitted_at", "completed_at", "last_checked_at"}, `SELECT o.finding_key, o.operation_id, COALESCE(o.step_id, ''), o.operation_kind, COALESCE(o.client_task_id, ''), COALESCE(o.client_operation_id, ''), COALESCE(o.client_task_revision, 0), COALESCE(o.request_hash, ''), o.operation_status, COALESCE(o.safe_result_summary, ''), COALESCE(o.submitted_payload, ''), COALESCE(o.canonical_command, ''), COALESCE(o.payload_kind, ''), CAST(COALESCE(o.remote_exit_status, '') AS TEXT), COALESCE(o.remote_stderr, ''), COALESCE(o.remote_error, ''), CASE WHEN o.remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(o.diagnostic_classification, ''), COALESCE(o.submitted_at, ''), COALESCE(o.completed_at, ''), COALESCE(o.last_checked_at, '') FROM finding_operations o JOIN findings f ON f.finding_key=o.finding_key WHERE `+filter.Where+` ORDER BY o.submitted_at, o.operation_id`, filter.Args))
 	if err != nil {
 		return exportSnapshot{}, err
 	}
@@ -289,7 +289,7 @@ func buildExportSnapshot(ctx context.Context, tx *sql.Tx, filter exportFilter, s
 
 func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (exportSheet, error) {
 	const name = "Harness Context"
-	headers := []string{"finding_key", "workflow_status", "plan_id", "current_step_id", "latest_operation_id", "latest_client_task_id", "latest_client_operation_id", "access_status", "access_reason_code", "inspect_payload_json", "inspect_payload_fields", "database_evidence", "database_remediation", "source_plugin_output", "source_steps_to_remediate", "api_evidence", "api_remediation", "missing_api_fields", "field_mismatches", "latest_operation_status", "safe_result_summary", "diagnostic_classification"}
+	headers := []string{"finding_key", "workflow_status", "plan_id", "current_step_id", "latest_operation_id", "latest_client_task_id", "latest_client_operation_id", "access_status", "access_reason_code", "inspect_payload_json", "inspect_payload_fields", "database_evidence", "database_remediation", "source_plugin_output", "source_steps_to_remediate", "api_evidence", "api_remediation", "missing_api_fields", "field_mismatches", "latest_operation_status", "safe_result_summary", "diagnostic_classification", "latest_submitted_payload", "latest_canonical_command", "latest_payload_kind", "latest_remote_exit_status", "latest_remote_stderr", "latest_remote_error", "latest_result_truncated", "latest_operation_diagnostic_classification"}
 	rows, err := tx.QueryContext(ctx, `SELECT `+findingSelectColumns+` FROM findings f WHERE `+filter.Where+` ORDER BY f.updated_at DESC, f.finding_key`, filter.Args...)
 	if err != nil {
 		return exportSheet{}, fmt.Errorf("query export sheet %s: %w", name, err)
@@ -317,7 +317,7 @@ func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (
 		}
 		sourcePluginOutput, sourceRemediation := sourceFindingFields(rawRecord)
 
-		latestOperationID, latestClientTaskID, latestClientOperationID, latestOperationStatus, safeResultSummary, err := latestOperationContext(ctx, tx, finding.FindingKey)
+		operationContext, err := latestOperationContext(ctx, tx, finding.FindingKey)
 		if err != nil {
 			return exportSheet{}, err
 		}
@@ -325,15 +325,15 @@ func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (
 		if err != nil {
 			return exportSheet{}, err
 		}
-		diagnostic := diagnoseHarnessPayload(finding, payload, sourcePluginOutput, sourceRemediation, accessStatus, latestOperationStatus, safeResultSummary)
+		diagnostic := diagnoseHarnessPayload(finding, payload, sourcePluginOutput, sourceRemediation, accessStatus, operationContext.Status, operationContext.SafeResultSummary)
 		data = append(data, []string{
 			finding.FindingKey,
 			finding.WorkflowStatus,
 			finding.PlanID,
 			finding.CurrentStepID,
-			latestOperationID,
-			latestClientTaskID,
-			latestClientOperationID,
+			operationContext.ID,
+			operationContext.ClientTaskID,
+			operationContext.ClientOperationID,
 			accessStatus,
 			accessReason,
 			string(payload),
@@ -346,9 +346,17 @@ func queryHarnessContext(ctx context.Context, tx *sql.Tx, filter exportFilter) (
 			finding.Remediation,
 			strings.Join(diagnostic.MissingAPIFields, ","),
 			strings.Join(diagnostic.FieldMismatches, ","),
-			latestOperationStatus,
-			safeResultSummary,
+			operationContext.Status,
+			operationContext.SafeResultSummary,
 			diagnostic.Classification,
+			operationContext.SubmittedPayload,
+			operationContext.CanonicalCommand,
+			operationContext.PayloadKind,
+			operationContext.RemoteExitStatus,
+			operationContext.RemoteStderr,
+			operationContext.RemoteError,
+			operationContext.ResultTruncated,
+			operationContext.DiagnosticClassification,
 		})
 	}
 	if err := rows.Err(); err != nil {
@@ -459,16 +467,32 @@ func jsonStringValue(value any) string {
 	return string(encoded)
 }
 
-func latestOperationContext(ctx context.Context, tx *sql.Tx, findingKey string) (string, string, string, string, string, error) {
-	var id, clientTask, clientOperation, status, summary string
-	err := tx.QueryRowContext(ctx, `SELECT operation_id, COALESCE(client_task_id,''), COALESCE(client_operation_id,''), operation_status, COALESCE(safe_result_summary,'') FROM finding_operations WHERE finding_key=? ORDER BY submitted_at DESC, operation_id DESC LIMIT 1`, findingKey).Scan(&id, &clientTask, &clientOperation, &status, &summary)
+type exportOperationContext struct {
+	ID                       string
+	ClientTaskID             string
+	ClientOperationID        string
+	Status                   string
+	SafeResultSummary        string
+	SubmittedPayload         string
+	CanonicalCommand         string
+	PayloadKind              string
+	RemoteExitStatus         string
+	RemoteStderr             string
+	RemoteError              string
+	ResultTruncated          string
+	DiagnosticClassification string
+}
+
+func latestOperationContext(ctx context.Context, tx *sql.Tx, findingKey string) (exportOperationContext, error) {
+	var context exportOperationContext
+	err := tx.QueryRowContext(ctx, `SELECT operation_id, COALESCE(client_task_id,''), COALESCE(client_operation_id,''), operation_status, COALESCE(safe_result_summary,''), COALESCE(submitted_payload,''), COALESCE(canonical_command,''), COALESCE(payload_kind,''), CAST(COALESCE(remote_exit_status, '') AS TEXT), COALESCE(remote_stderr,''), COALESCE(remote_error,''), CASE WHEN remote_result_truncated=1 THEN 'true' ELSE 'false' END, COALESCE(diagnostic_classification,'') FROM finding_operations WHERE finding_key=? ORDER BY submitted_at DESC, operation_id DESC LIMIT 1`, findingKey).Scan(&context.ID, &context.ClientTaskID, &context.ClientOperationID, &context.Status, &context.SafeResultSummary, &context.SubmittedPayload, &context.CanonicalCommand, &context.PayloadKind, &context.RemoteExitStatus, &context.RemoteStderr, &context.RemoteError, &context.ResultTruncated, &context.DiagnosticClassification)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", "", "not_found", "", nil
+		return exportOperationContext{Status: "not_found"}, nil
 	}
 	if err != nil {
-		return "", "", "", "", "", fmt.Errorf("read latest operation for %s: %w", findingKey, err)
+		return exportOperationContext{}, fmt.Errorf("read latest operation for %s: %w", findingKey, err)
 	}
-	return id, clientTask, clientOperation, status, summary, nil
+	return context, nil
 }
 
 func accessContext(ctx context.Context, tx *sql.Tx, assetID string) (string, string, error) {

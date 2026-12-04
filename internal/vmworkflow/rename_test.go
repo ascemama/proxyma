@@ -3,6 +3,7 @@ package vmworkflow
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"strings"
@@ -10,6 +11,8 @@ import (
 	"time"
 
 	"proxyma/internal/clientcli"
+
+	_ "modernc.org/sqlite"
 )
 
 func TestFreshDatabaseUsesCurrentSchemaVersion(t *testing.T) {
@@ -23,8 +26,8 @@ func TestFreshDatabaseUsesCurrentSchemaVersion(t *testing.T) {
 	if err := db.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("schema version = %d, want 2", version)
+	if version != 3 {
+		t.Fatalf("schema version = %d, want 3", version)
 	}
 }
 
@@ -34,7 +37,11 @@ func TestOpenDatabaseRejectsPreviousSchemaVersion(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB.Exec(`UPDATE schema_migrations SET version=1, description='old schema'`); err != nil {
+	if _, err := db.DB.Exec(`DELETE FROM schema_migrations`); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if _, err := db.DB.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (1, 'old schema', ?)`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
 		db.Close()
 		t.Fatal(err)
 	}
@@ -45,6 +52,54 @@ func TestOpenDatabaseRejectsPreviousSchemaVersion(t *testing.T) {
 	_, err = OpenDatabase(path)
 	if err == nil || !strings.Contains(err.Error(), "recreate the workflow database") {
 		t.Fatalf("OpenDatabase error = %v, want explicit old-schema rejection", err)
+	}
+}
+
+func TestOpenDatabaseUpgradesSchemaVersionTwoAdditively(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "workflow.sqlite")
+	raw, err := sql.Open("sqlite", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`CREATE TABLE schema_migrations (version INTEGER PRIMARY KEY, description TEXT NOT NULL, applied_at TEXT NOT NULL)`); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	contents, err := migrationFS.ReadFile("migrations/001_vulnerability_management.sql")
+	if err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(string(contents)); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	if _, err := raw.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (2, 'initial', ?)`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		raw.Close()
+		t.Fatal(err)
+	}
+	if err := raw.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	db, err := OpenDatabase(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	var version int
+	if err := db.DB.QueryRow(`SELECT MAX(version) FROM schema_migrations`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 3 {
+		t.Fatalf("schema version=%d, want 3", version)
+	}
+	var columnCount int
+	if err := db.DB.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('finding_operations') WHERE name='submitted_payload'`).Scan(&columnCount); err != nil {
+		t.Fatal(err)
+	}
+	if columnCount != 1 {
+		t.Fatal("schema v2 database was not upgraded with operation diagnostics")
 	}
 }
 

@@ -211,6 +211,10 @@ grep -F 'similar exploratory' "$prompt" >/dev/null || fail "workflow prompt does
 grep -F 'Use the local terminal only to execute `proxyma-client-vm-workflow`' "$prompt" >/dev/null || fail "workflow prompt does not constrain local terminal use"
 grep -F 'input files under the worker scratch directory' "$prompt" >/dev/null || fail "workflow prompt omits temporary JSON guidance"
 grep -F 'payloads submitted by' "$prompt" >/dev/null || fail "workflow prompt does not require operation payloads"
+grep -F 'payload is the exact command executed on the remote target' "$prompt" >/dev/null || fail "workflow prompt omits executable payload contract"
+grep -F 'Never put `ssh`, `winrm`, `winrs`, `Command:`' "$prompt" >/dev/null || fail "workflow prompt omits transport-wrapper prohibition"
+grep -F 'remote_syntax_error' "$prompt" >/dev/null || fail "workflow prompt omits remote syntax diagnosis"
+grep -F 'never replay the' "$prompt" >/dev/null || fail "workflow prompt omits malformed-payload retry guard"
 grep -F 'no_work` is a normal stop condition' "$prompt" >/dev/null || fail "workflow prompt omits no-work stop guidance"
 grep -F 'result_summary' "$prompt" >/dev/null || fail "workflow prompt omits step result JSON shape"
 grep -F 'Finding evidence and safe remediation' "$prompt" >/dev/null || fail "workflow prompt omits finding evidence guidance"
@@ -226,5 +230,7 @@ grep -F 'agent-facing `proxyma-client-vm-workflow` command contract' "$ROOT/harn
 grep -F 'no source checkout' "$workflow_doc" >/dev/null || fail "workflow documentation omits source-checkout guidance"
 grep -F 'proxyma-client-vm-workflow --help' "$workflow_doc" >/dev/null || fail "workflow documentation omits help-probing guidance"
 grep -F 'finding show` is not' "$workflow_doc" >/dev/null || fail "workflow documentation omits finding syntax correction"
+grep -F 'payload` is the exact remote shell or PowerShell command' "$workflow_doc" >/dev/null || fail "workflow documentation omits executable payload contract"
+grep -F 'remote syntax errors' "$workflow_doc" >/dev/null || fail "workflow documentation omits operation diagnostics"
 
 echo "proxyma-client-vm-workflow documentation validation passed."

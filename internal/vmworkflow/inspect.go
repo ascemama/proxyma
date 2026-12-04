@@ -39,14 +39,30 @@ func (s *Service) InspectPlan(ctx context.Context, findingKey string) (map[strin
 
 func (s *Service) InspectOperation(ctx context.Context, operationID string) (map[string]any, error) {
 	var finding, step, kind, clientTask, clientOperation, status, hash, summary, submitted, completed, checked sql.NullString
-	err := s.DB.DB.QueryRowContext(ctx, `SELECT finding_key, step_id, operation_kind, client_task_id, client_operation_id, operation_status, request_hash, safe_result_summary, submitted_at, completed_at, last_checked_at FROM finding_operations WHERE operation_id=?`, operationID).Scan(&finding, &step, &kind, &clientTask, &clientOperation, &status, &hash, &summary, &submitted, &completed, &checked)
+	var payload, command, payloadKind, stderr, remoteError, classification sql.NullString
+	var exitStatus sql.NullInt64
+	var truncated int
+	err := s.DB.DB.QueryRowContext(ctx, `SELECT finding_key, step_id, operation_kind, client_task_id, client_operation_id, operation_status, request_hash, safe_result_summary, submitted_payload, canonical_command, payload_kind, remote_exit_status, remote_stderr, remote_error, remote_result_truncated, diagnostic_classification, submitted_at, completed_at, last_checked_at FROM finding_operations WHERE operation_id=?`, operationID).Scan(&finding, &step, &kind, &clientTask, &clientOperation, &status, &hash, &summary, &payload, &command, &payloadKind, &exitStatus, &stderr, &remoteError, &truncated, &classification, &submitted, &completed, &checked)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, cliErr("not_found", "operation was not found", false)
 	}
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"operation_id": operationID, "finding_key": finding.String, "step_id": step.String, "operation_kind": kind.String, "client_task_id": clientTask.String, "client_operation_id": clientOperation.String, "operation_status": status.String, "request_hash": hash.String, "safe_result_summary": summary.String, "submitted_at": submitted.String, "completed_at": completed.String, "last_checked_at": checked.String}, nil
+	diagnostics := OperationDiagnostics{
+		SubmittedPayload: payload.String,
+		CanonicalCommand: command.String,
+		PayloadKind:      payloadKind.String,
+		RemoteStderr:     stderr.String,
+		RemoteError:      remoteError.String,
+		ResultTruncated:  truncated != 0,
+		DiagnosticClass:  classification.String,
+	}
+	if exitStatus.Valid {
+		value := int(exitStatus.Int64)
+		diagnostics.RemoteExitStatus = &value
+	}
+	return map[string]any{"operation_id": operationID, "finding_key": finding.String, "step_id": step.String, "operation_kind": kind.String, "client_task_id": clientTask.String, "client_operation_id": clientOperation.String, "operation_status": status.String, "request_hash": hash.String, "safe_result_summary": summary.String, "diagnostics": diagnostics, "submitted_at": submitted.String, "completed_at": completed.String, "last_checked_at": checked.String}, nil
 }
 
 func (s *Service) InspectReport(ctx context.Context, reportID string) (map[string]any, error) {

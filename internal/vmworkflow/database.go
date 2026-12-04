@@ -14,7 +14,7 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-//go:embed migrations/001_vulnerability_management.sql
+//go:embed migrations/*.sql
 var migrationFS embed.FS
 
 type Database struct {
@@ -99,7 +99,7 @@ func (d *Database) migrate() error {
 	if version == 1 {
 		return fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
 	}
-	if version > 2 {
+	if version > 3 {
 		return fmt.Errorf("workflow database schema %d is newer than this proxyma-client-vm-workflow binary", version)
 	}
 	if version == 0 {
@@ -121,6 +121,27 @@ func (d *Database) migrate() error {
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit workflow migration: %w", err)
+		}
+	}
+	if version < 3 {
+		contents, err := migrationFS.ReadFile("migrations/002_operation_diagnostics.sql")
+		if err != nil {
+			return fmt.Errorf("read operation diagnostics migration: %w", err)
+		}
+		tx, err := d.DB.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(contents)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply operation diagnostics migration: %w", err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (?, ?, ?)`, 3, "operation payload and result diagnostics", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record operation diagnostics migration: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit operation diagnostics migration: %w", err)
 		}
 	}
 	return nil
