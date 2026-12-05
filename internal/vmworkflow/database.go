@@ -99,7 +99,7 @@ func (d *Database) migrate() error {
 	if version == 1 {
 		return fmt.Errorf("workflow database schema 1 is not supported by this proxyma-client-vm-workflow binary; recreate the workflow database")
 	}
-	if version > 4 {
+	if version > 5 {
 		return fmt.Errorf("workflow database schema %d is newer than this proxyma-client-vm-workflow binary", version)
 	}
 	if version == 0 {
@@ -163,6 +163,27 @@ func (d *Database) migrate() error {
 		}
 		if err := tx.Commit(); err != nil {
 			return fmt.Errorf("commit state hardening migration: %w", err)
+		}
+	}
+	if version < 5 {
+		contents, err := migrationFS.ReadFile("migrations/004_operation_result_output.sql")
+		if err != nil {
+			return fmt.Errorf("read operation result output migration: %w", err)
+		}
+		tx, err := d.DB.Begin()
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(string(contents)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("apply operation result output migration: %w", err)
+		}
+		if _, err := tx.Exec(`INSERT INTO schema_migrations(version, description, applied_at) VALUES (?, ?, ?)`, 5, "bounded workflow operation result output", time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+			_ = tx.Rollback()
+			return fmt.Errorf("record operation result output migration: %w", err)
+		}
+		if err := tx.Commit(); err != nil {
+			return fmt.Errorf("commit operation result output migration: %w", err)
 		}
 	}
 	return nil

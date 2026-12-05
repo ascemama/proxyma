@@ -135,11 +135,53 @@ func TestStepCompletionRequiresUsableOperationButAllowsManualStep(t *testing.T) 
 			t.Fatalf("step error=%v", err)
 		}
 	}
+	if _, err := service.Step(context.Background(), "block", stepID, "operation output is not available", "", "step-worker"); err == nil {
+		t.Fatal("blocked a step with a pending operation")
+	} else {
+		var typed *workflowError
+		if !errors.As(err, &typed) || typed.Code != "step_block_pending_operation" || !typed.Retryable {
+			t.Fatalf("step block error=%v", err)
+		}
+	}
 	if _, err := service.Step(context.Background(), "start", manualID, "", "", "step-worker"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := service.Step(context.Background(), "complete", manualID, "manual complete", "manual evidence", "step-worker"); err != nil {
 		t.Fatalf("manual step completion: %v", err)
+	}
+}
+
+func TestStepBlockCascadesAndReportsLeaseRelease(t *testing.T) {
+	db, service, finding := importAndClaim(t, "block-worker")
+	if _, err := service.PlanCreate(context.Background(), PlanInput{FindingKey: finding.FindingKey, Goal: "block test", Steps: []StepInput{{Kind: "assessment", Description: "inspect"}}, WorkerID: "block-worker"}, false); err != nil {
+		t.Fatal(err)
+	}
+	var stepID string
+	if err := db.DB.QueryRow(`SELECT current_step_id FROM findings WHERE finding_key=?`, finding.FindingKey).Scan(&stepID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Step(context.Background(), "start", stepID, "", "", "block-worker"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := service.Step(context.Background(), "block", stepID, "target is not supported", "", "block-worker")
+	if err != nil || result.Status != "blocked" || result.FindingStatus != "blocked" || result.PlanStatus != "blocked" || !result.LeaseReleased {
+		t.Fatalf("step block result=%#v err=%v", result, err)
+	}
+	if err := service.FindingTransition(context.Background(), finding.FindingKey, "block", "duplicate", "", "block-worker"); err == nil {
+		t.Fatal("duplicate finding block succeeded")
+	} else {
+		var typed *workflowError
+		if !errors.As(err, &typed) || typed.Code != "finding_already_blocked" {
+			t.Fatalf("duplicate finding block error=%v", err)
+		}
+	}
+	if err := service.ReleaseLease(context.Background(), finding.FindingKey, "block-worker"); err == nil {
+		t.Fatal("duplicate lease release succeeded")
+	} else {
+		var typed *workflowError
+		if !errors.As(err, &typed) || typed.Code != "lease_already_released" {
+			t.Fatalf("duplicate lease release error=%v", err)
+		}
 	}
 }
 
@@ -169,7 +211,7 @@ func TestPulseDefersUntilDueAndReturnsChangedDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	exit := 0
-	proxy := &pulseRecordingProxyma{env: clientcli.Envelope{Tasks: []clientcli.TaskState{{Status: "pending", Operations: []clientcli.Operation{{OperationID: "remote-op", Phase: "completed", Result: &clientcli.Result{ExitStatus: &exit}, Metadata: map[string]any{"proxyma_client_vm_workflow_operation_id": "pulse-op"}}}}}}}
+	proxy := &pulseRecordingProxyma{env: clientcli.Envelope{Tasks: []clientcli.TaskState{{Status: "pending", Operations: []clientcli.Operation{{OperationID: "remote-op", Phase: "completed", Result: &clientcli.Result{Stdout: "uid=0 gid=0\n", ExitStatus: &exit}, Metadata: map[string]any{"proxyma_client_vm_workflow_operation_id": "pulse-op"}}}}}}}
 	service.Proxy = proxy
 	deferred, err := service.Pulse(context.Background())
 	if err != nil || deferred["poll_deferred"] != true || proxy.calls != 0 {
@@ -183,7 +225,7 @@ func TestPulseDefersUntilDueAndReturnsChangedDiagnostics(t *testing.T) {
 		t.Fatalf("polled=%#v calls=%d err=%v", polled, proxy.calls, err)
 	}
 	changed, ok := polled["changed_operations"].([]map[string]any)
-	if !ok || len(changed) != 1 || changed[0]["operation_id"] != "pulse-op" || changed[0]["operation_status"] != "completed" {
+	if !ok || len(changed) != 1 || changed[0]["operation_id"] != "pulse-op" || changed[0]["operation_status"] != "completed" || changed[0]["finding_key"] != finding.FindingKey || changed[0]["operation_kind"] != "assessment" || changed[0]["result_usable"] != true || changed[0]["remote_stdout"] != "uid=0 gid=0" {
 		t.Fatalf("changed=%#v", polled["changed_operations"])
 	}
 }

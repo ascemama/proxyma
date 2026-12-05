@@ -161,6 +161,12 @@ grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID' "$workflow_doc" >/dev/null || fai
 grep -F 'generates the' "$workflow_doc" >/dev/null || fail "workflow documentation omits configured cron output"
 grep -F 'installer does not modify the active' "$workflow_doc" >/dev/null || fail "workflow documentation omits crontab safety"
 grep -F 'PROXYMA_CLIENT_VM_WORKFLOW_WORKER_ID' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits worker ID contract"
+if grep -F 'PROXYMA_CLIENT_VM_WORKER_ID' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null; then
+  fail "workflow prompt contains the obsolete worker ID variable"
+fi
+grep -F 'step block' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits step-block cascade"
+grep -F 'operation_completed_without_result' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits unusable-result handling"
+grep -F 'pulse' "$ROOT/harness/workflows/vulnerability-management/prompt.md" >/dev/null || fail "workflow prompt omits pulse polling contract"
 if grep -F 'required_environment_variables:' "$ROOT/harness/generic/skills/proxyma-harness/SKILL.md" >/dev/null; then
   fail "generic skill contains workflow-specific environment metadata"
 fi
@@ -219,7 +225,7 @@ grep -F 'Use the local terminal only to execute `proxyma-client-vm-workflow`' "$
 grep -F 'prefer `--input -` with a quoted heredoc' "$prompt" >/dev/null || fail "workflow prompt omits stdin JSON guidance"
 grep -F 'Do not use `python3`, arbitrary scripts' "$prompt" >/dev/null || fail "workflow prompt does not prohibit script-generated JSON input"
 grep -F -- '--input - plan create' "$prompt" >/dev/null || fail "workflow prompt omits stdin plan input"
-grep -F 'report import and database restore still require' "$prompt" >/dev/null || fail "workflow prompt omits path-only input guidance"
+grep -F 'Report import and database restore still require' "$prompt" >/dev/null || fail "workflow prompt omits path-only input guidance"
 grep -F 'payloads submitted by' "$prompt" >/dev/null || fail "workflow prompt does not require operation payloads"
 grep -F 'payload is the exact command executed on the remote target' "$prompt" >/dev/null || fail "workflow prompt omits executable payload contract"
 grep -F 'Never put `ssh`, `winrm`, `winrs`, `Command:`' "$prompt" >/dev/null || fail "workflow prompt omits transport-wrapper prohibition"
@@ -239,6 +245,29 @@ grep -F 'step_operation_incomplete' "$prompt" >/dev/null || fail "workflow promp
 grep -F 'Wait at least five seconds' "$prompt" >/dev/null || fail "workflow prompt omits pulse backoff guidance"
 grep -F 'changed_operations' "$prompt" >/dev/null || fail "workflow prompt omits changed operation guidance"
 grep -F 'lease_conflict' "$prompt" >/dev/null || fail "workflow prompt omits lease conflict recovery guidance"
+for runbook_heading in \
+  '## 1. Initialize and preflight' \
+  '## 2. Command rules' \
+  '## 3. Deterministic one-finding runbook' \
+  '## 4. Result decision table' \
+  '## 5. Lease and terminal transitions' \
+  '## 6. Finding evidence and safe remediation' \
+  '## 7. Operation payload safety' \
+  '## 8. Recovery and completion'; do
+  grep -F -- "$runbook_heading" "$prompt" >/dev/null || fail "workflow prompt omits runbook section: $runbook_heading"
+done
+for decision_marker in \
+  'Plan returns `not_found`' \
+  'Plan exists' \
+  '`verification_pending` with a completed usable operation' \
+  '`verification_pending` with a pending/unusable operation' \
+  '`poll_deferred`' \
+  '`operation_completed_without_result`' \
+  '`step block`'; do
+  grep -F -- "$decision_marker" "$prompt" >/dev/null || fail "workflow prompt omits decision routing: $decision_marker"
+done
+grep -F 'Run one state-changing workflow command per terminal invocation' "$prompt" >/dev/null || fail "workflow prompt omits one-mutation rule"
+grep -F 'fixed claim → inspect → plan → step → operation → pulse → result → transition' "$workflow_doc" >/dev/null || fail "workflow documentation omits deterministic runbook sequence"
 if grep -E 'finding show[[:space:]]+--|proxyma-client-vm-workflow[[:space:]]+finding[[:space:]]+show' "$prompt" >/dev/null; then
   fail "workflow prompt contains an unsupported finding show command"
 fi

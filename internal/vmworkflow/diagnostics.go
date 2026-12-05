@@ -11,15 +11,17 @@ const maxRemoteDiagnosticLength = 4096
 
 type operationDiagnostic struct {
 	Summary               string
+	Stdout                string
 	ExitStatus            *int
 	Stderr                string
 	Error                 string
 	Truncated             bool
+	ResultUsable          bool
 	Classification        string
 	RecommendedNextAction string
 }
 
-func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskState) operationDiagnostic {
+func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskState, operationKind string) operationDiagnostic {
 	diagnostic := operationDiagnostic{Classification: "missing_operation_result"}
 	if operation.Result == nil {
 		if operation.LastError != nil {
@@ -32,7 +34,8 @@ func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskStat
 	}
 
 	result := operation.Result
-	diagnostic.Truncated = result.Truncated
+	diagnostic.Truncated = result.Truncated || len(result.Stdout) > maxRemoteDiagnosticLength || len(result.Stderr) > maxRemoteDiagnosticLength || len(result.Error) > maxRemoteDiagnosticLength
+	diagnostic.Stdout = limitDiagnostic(result.Stdout)
 	if result.ExitStatus != nil {
 		diagnostic.ExitStatus = result.ExitStatus
 	}
@@ -48,8 +51,24 @@ func operationDiagnostics(operation clientcli.Operation, task clientcli.TaskStat
 		}
 	} else if diagnostic.Error != "" {
 		diagnostic.Classification = "proxyma_submission_error"
+	} else if operationKind == "assessment" || operationKind == "verification" {
+		diagnostic.ResultUsable = strings.TrimSpace(diagnostic.Stdout) != "" || strings.TrimSpace(task.FinalSummary) != ""
+		if diagnostic.ResultUsable {
+			diagnostic.Classification = "completed"
+		} else {
+			diagnostic.Classification = "operation_completed_without_result"
+		}
 	} else {
+		diagnostic.ResultUsable = true
 		diagnostic.Classification = "completed"
+	}
+	if diagnostic.Classification != "completed" && diagnostic.Classification != "operation_completed_without_result" {
+		switch diagnostic.Classification {
+		case "remote_syntax_error", "remote_command_error", "target_access_error":
+			diagnostic.ResultUsable = diagnostic.ExitStatus != nil || diagnostic.Stdout != "" || diagnostic.Stderr != "" || diagnostic.Error != ""
+		default:
+			diagnostic.ResultUsable = false
+		}
 	}
 	diagnostic.Summary = diagnosticSummary(task.FinalSummary, diagnostic)
 	diagnostic.RecommendedNextAction = recommendedNextAction(diagnostic.Classification)
@@ -66,6 +85,8 @@ func recommendedNextAction(classification string) string {
 		return "inspect the operation result before deciding whether to retry or block"
 	case "proxyma_submission_error", "missing_operation_result":
 		return "wait for the next poll or inspect Proxyma reconciliation; do not classify this as a remote command failure"
+	case "operation_completed_without_result":
+		return "wait for the next poll or inspect Proxyma reconciliation; the operation completed without usable assessment output"
 	default:
 		return "inspect the operation diagnostics before taking the next workflow action"
 	}
@@ -75,6 +96,9 @@ func diagnosticSummary(finalSummary string, diagnostic operationDiagnostic) stri
 	parts := []string{}
 	if strings.TrimSpace(finalSummary) != "" {
 		parts = append(parts, limitDiagnostic(finalSummary))
+	}
+	if diagnostic.Stdout != "" {
+		parts = append(parts, "stdout="+diagnostic.Stdout)
 	}
 	parts = append(parts, diagnostic.Classification)
 	if diagnostic.ExitStatus != nil {

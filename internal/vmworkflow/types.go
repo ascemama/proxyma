@@ -3,7 +3,7 @@ package vmworkflow
 import "time"
 
 const (
-	SchemaVersion   = "4"
+	SchemaVersion   = "5"
 	ProtocolVersion = "1"
 )
 
@@ -86,10 +86,12 @@ type OperationDiagnostics struct {
 	SubmittedPayload      string `json:"submitted_payload,omitempty"`
 	CanonicalCommand      string `json:"canonical_command,omitempty"`
 	PayloadKind           string `json:"payload_kind,omitempty"`
+	RemoteStdout          string `json:"remote_stdout,omitempty"`
 	RemoteExitStatus      *int   `json:"remote_exit_status,omitempty"`
 	RemoteStderr          string `json:"remote_stderr,omitempty"`
 	RemoteError           string `json:"remote_error,omitempty"`
 	ResultTruncated       bool   `json:"result_truncated"`
+	ResultUsable          bool   `json:"result_usable"`
 	DiagnosticClass       string `json:"diagnostic_classification,omitempty"`
 	RecommendedNextAction string `json:"recommended_next_action,omitempty"`
 }
@@ -129,4 +131,7 @@ type Step struct {
 	OperationID          string `json:"operation_id,omitempty"`
 	ResultSummary        string `json:"result_summary,omitempty"`
 	VerificationEvidence string `json:"verification_evidence,omitempty"`
+	FindingStatus        string `json:"finding_status,omitempty"`
+	PlanStatus           string `json:"plan_status,omitempty"`
+	LeaseReleased        bool   `json:"lease_released,omitempty"`
 }

@@ -2,6 +2,7 @@ package vmworkflow
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -12,7 +13,7 @@ func TestOperationDiagnosticsClassifiesRemoteSyntaxFailure(t *testing.T) {
 	exitStatus := 2
 	diagnostic := operationDiagnostics(clientcli.Operation{
 		Result: &clientcli.Result{ExitStatus: &exitStatus, Stderr: "bash: syntax error near unexpected token `|`\n", Truncated: true},
-	}, clientcli.TaskState{})
+	}, clientcli.TaskState{}, "assessment")
 	if diagnostic.Classification != "remote_syntax_error" {
 		t.Fatalf("classification=%q", diagnostic.Classification)
 	}
@@ -22,13 +23,13 @@ func TestOperationDiagnosticsClassifiesRemoteSyntaxFailure(t *testing.T) {
 }
 
 func TestOperationDiagnosticsClassifiesMissingAndProxymaFailures(t *testing.T) {
-	missing := operationDiagnostics(clientcli.Operation{}, clientcli.TaskState{})
+	missing := operationDiagnostics(clientcli.Operation{}, clientcli.TaskState{}, "assessment")
 	if missing.Classification != "missing_operation_result" || missing.Summary == "" {
 		t.Fatalf("missing=%#v", missing)
 	}
 
-	proxyma := operationDiagnostics(clientcli.Operation{LastError: &clientcli.SafeError{Message: "Proxyma rejected command submission"}}, clientcli.TaskState{})
-	if proxyma.Classification != "proxyma_submission_error" || proxyma.Error == "" {
+	proxyma := operationDiagnostics(clientcli.Operation{LastError: &clientcli.SafeError{Message: "Proxyma rejected command submission"}}, clientcli.TaskState{}, "assessment")
+	if proxyma.Classification != "proxyma_submission_error" || proxyma.Error == "" || proxyma.ResultUsable {
 		t.Fatalf("proxyma=%#v", proxyma)
 	}
 }
@@ -37,9 +38,25 @@ func TestOperationDiagnosticsClassifiesTargetAccessFailure(t *testing.T) {
 	exitStatus := 255
 	diagnostic := operationDiagnostics(clientcli.Operation{
 		Result: &clientcli.Result{ExitStatus: &exitStatus, Stderr: "Permission denied (publickey)."},
-	}, clientcli.TaskState{})
+	}, clientcli.TaskState{}, "assessment")
 	if diagnostic.Classification != "target_access_error" {
 		t.Fatalf("classification=%q", diagnostic.Classification)
+	}
+}
+
+func TestOperationDiagnosticsRequiresOutputForAssessmentAndAllowsSilentRemediation(t *testing.T) {
+	exitStatus := 0
+	missing := operationDiagnostics(clientcli.Operation{Result: &clientcli.Result{ExitStatus: &exitStatus}}, clientcli.TaskState{}, "assessment")
+	if missing.Classification != "operation_completed_without_result" || missing.ResultUsable {
+		t.Fatalf("missing assessment=%#v", missing)
+	}
+	remediation := operationDiagnostics(clientcli.Operation{Result: &clientcli.Result{ExitStatus: &exitStatus}}, clientcli.TaskState{}, "remediation")
+	if remediation.Classification != "completed" || !remediation.ResultUsable {
+		t.Fatalf("silent remediation=%#v", remediation)
+	}
+	usable := operationDiagnostics(clientcli.Operation{Result: &clientcli.Result{Stdout: "uid=0 gid=0\n", ExitStatus: &exitStatus}}, clientcli.TaskState{}, "verification")
+	if usable.Classification != "completed" || !usable.ResultUsable || usable.Stdout == "" || !strings.Contains(usable.Summary, "stdout=uid=0 gid=0") {
+		t.Fatalf("usable verification=%#v", usable)
 	}
 }
 
@@ -50,7 +67,7 @@ func TestInspectOperationExposesSubmittedPayloadAndDiagnostics(t *testing.T) {
 	if err := db.DB.QueryRow(`SELECT finding_key FROM findings LIMIT 1`).Scan(&findingKey); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.DB.Exec(`INSERT INTO finding_operations(operation_id, finding_key, operation_kind, operation_status, submitted_payload, canonical_command, payload_kind, remote_exit_status, remote_stderr, remote_result_truncated, diagnostic_classification) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "operation-1", findingKey, "assessment", "failed", "stat /etc/example", "ssh {user}@example stat /etc/example", "posix_shell", 2, "syntax error", 1, "remote_syntax_error"); err != nil {
+	if _, err := db.DB.Exec(`INSERT INTO finding_operations(operation_id, finding_key, operation_kind, operation_status, submitted_payload, canonical_command, payload_kind, remote_stdout, result_usable, remote_exit_status, remote_stderr, remote_result_truncated, diagnostic_classification) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, "operation-1", findingKey, "assessment", "failed", "stat /etc/example", "ssh {user}@example stat /etc/example", "posix_shell", "uid=0", 1, 2, "syntax error", 1, "remote_syntax_error"); err != nil {
 		t.Fatal(err)
 	}
 	data, err := NewService(db, nil).InspectOperation(context.Background(), "operation-1")
@@ -58,7 +75,7 @@ func TestInspectOperationExposesSubmittedPayloadAndDiagnostics(t *testing.T) {
 		t.Fatal(err)
 	}
 	diagnostics, ok := data["diagnostics"].(OperationDiagnostics)
-	if !ok || diagnostics.SubmittedPayload != "stat /etc/example" || diagnostics.CanonicalCommand == "" || diagnostics.PayloadKind != "posix_shell" || diagnostics.RemoteExitStatus == nil || *diagnostics.RemoteExitStatus != 2 || diagnostics.RemoteStderr != "syntax error" || !diagnostics.ResultTruncated || diagnostics.DiagnosticClass != "remote_syntax_error" {
+	if !ok || diagnostics.SubmittedPayload != "stat /etc/example" || diagnostics.CanonicalCommand == "" || diagnostics.PayloadKind != "posix_shell" || diagnostics.RemoteStdout != "uid=0" || !diagnostics.ResultUsable || diagnostics.RemoteExitStatus == nil || *diagnostics.RemoteExitStatus != 2 || diagnostics.RemoteStderr != "syntax error" || !diagnostics.ResultTruncated || diagnostics.DiagnosticClass != "remote_syntax_error" {
 		t.Fatalf("operation data=%#v", data)
 	}
 }

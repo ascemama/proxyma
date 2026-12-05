@@ -123,6 +123,13 @@ func (s *Service) RenewLease(ctx context.Context, key, worker string, lease time
 }
 
 func (s *Service) ReleaseLease(ctx context.Context, key, worker string) error {
+	current, err := s.ShowFinding(ctx, key)
+	if err != nil {
+		return err
+	}
+	if current.LeaseOwner == "" && (current.WorkflowStatus == "blocked" || current.WorkflowStatus == "unsupported" || current.WorkflowStatus == "failed" || current.WorkflowStatus == "resolved") {
+		return cliErrDetails("lease_already_released", "finding is terminal and its lease is already released", false, map[string]any{"workflow_status": current.WorkflowStatus, "recommended_next_action": "do not release the lease again; requeue the finding explicitly if it should be retried"})
+	}
 	result, err := s.DB.DB.ExecContext(ctx, `UPDATE findings SET lease_owner=NULL, lease_expires_at=NULL, updated_at=? WHERE finding_key=? AND lease_owner=?`, s.now().Format(time.RFC3339Nano), key, worker)
 	if err != nil {
 		return err

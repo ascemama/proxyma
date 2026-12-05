@@ -86,6 +86,13 @@ func (s *Service) Step(ctx context.Context, action, stepID, summary, evidence, w
 		if strings.TrimSpace(summary) == "" {
 			return Step{}, cliErr("invalid_input", "blocked steps require a result summary", false)
 		}
+		if step.OperationID != "" {
+			var operationStatus, diagnosticClass string
+			err := tx.QueryRowContext(ctx, `SELECT operation_status, COALESCE(diagnostic_classification,'') FROM finding_operations WHERE operation_id=?`, step.OperationID).Scan(&operationStatus, &diagnosticClass)
+			if err == nil && (operationStatus == "prepared" || operationStatus == "submitting" || operationStatus == "submission_unknown" || operationStatus == "submitted" || operationStatus == "waiting_proxyma" || diagnosticClass == "proxyma_submission_error" || diagnosticClass == "missing_operation_result" || diagnosticClass == "operation_completed_without_result") {
+				return Step{}, cliErrDetails("step_block_pending_operation", "the step cannot be blocked while its operation is pending or lacks a usable result", true, map[string]any{"operation_id": step.OperationID, "operation_status": operationStatus, "diagnostic_classification": diagnosticClass, "recommended_next_action": "wait for the next poll or run pulse before blocking the step"})
+			}
+		}
 		status = "blocked"
 	case "skip":
 		if step.Status == "completed" {
@@ -140,7 +147,16 @@ func (s *Service) Step(ctx context.Context, action, stepID, summary, evidence, w
 	if err := tx.Commit(); err != nil {
 		return Step{}, err
 	}
-	return s.loadStep(ctx, stepID)
+	result, err := s.loadStep(ctx, stepID)
+	if err != nil {
+		return Step{}, err
+	}
+	if status == "blocked" {
+		result.FindingStatus = "blocked"
+		result.PlanStatus = "blocked"
+		result.LeaseReleased = true
+	}
+	return result, nil
 }
 
 func (s *Service) loadStep(ctx context.Context, id string) (Step, error) {
@@ -163,6 +179,9 @@ func (s *Service) FindingTransition(ctx context.Context, key, target, reason, ne
 	current, err := s.ShowFinding(ctx, key)
 	if err != nil {
 		return err
+	}
+	if target == "block" && current.WorkflowStatus == "blocked" {
+		return cliErrDetails("finding_already_blocked", "finding is already blocked and its lease was released by the step transition", false, map[string]any{"workflow_status": current.WorkflowStatus, "recommended_next_action": "do not issue another finding block or lease-release; requeue the finding explicitly if it should be retried"})
 	}
 	if target == "resolve" && (current.WorkflowStatus == "blocked" || current.WorkflowStatus == "unsupported" || current.WorkflowStatus == "failed") {
 		return cliErr("invalid_transition", "blocked or failed findings must be requeued before resolution", false)
@@ -387,8 +406,12 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) [
 		if workflowID == "" {
 			continue
 		}
+		var findingKey, stepID, operationKind string
+		if err := s.DB.DB.QueryRowContext(ctx, `SELECT finding_key, COALESCE(step_id,''), operation_kind FROM finding_operations WHERE operation_id=?`, workflowID).Scan(&findingKey, &stepID, &operationKind); err != nil {
+			continue
+		}
 		now := s.now().Format(time.RFC3339Nano)
-		diagnostics := operationDiagnostics(operation, task)
+		diagnostics := operationDiagnostics(operation, task, operationKind)
 		status := "waiting_proxyma"
 		terminal := false
 		if diagnostics.Classification == "completed" {
@@ -406,20 +429,17 @@ func (s *Service) reconcileTask(ctx context.Context, task clientcli.TaskState) [
 		} else {
 			attempts++
 		}
-		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_exit_status=?, remote_stderr=?, remote_error=?, remote_result_truncated=?, diagnostic_classification=?, next_poll_at=NULLIF(?, ''), poll_attempt_count=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, diagnostics.Summary, nullableInt(diagnostics.ExitStatus), nullable(diagnostics.Stderr), nullable(diagnostics.Error), boolInt(diagnostics.Truncated), diagnostics.Classification, nextPoll, attempts, status, now, now, workflowID)
+		_, _ = s.DB.DB.ExecContext(ctx, `UPDATE finding_operations SET operation_status=?, safe_result_summary=?, remote_stdout=?, result_usable=?, remote_exit_status=?, remote_stderr=?, remote_error=?, remote_result_truncated=?, diagnostic_classification=?, next_poll_at=NULLIF(?, ''), poll_attempt_count=?, completed_at=CASE WHEN ?='completed' THEN ? ELSE completed_at END, last_checked_at=? WHERE operation_id=?`, status, diagnostics.Summary, nullable(diagnostics.Stdout), boolInt(diagnostics.ResultUsable), nullableInt(diagnostics.ExitStatus), nullable(diagnostics.Stderr), nullable(diagnostics.Error), boolInt(diagnostics.Truncated), diagnostics.Classification, nextPoll, attempts, status, now, now, workflowID)
 		if oldStatus != status || oldClass != diagnostics.Classification {
-			changed = append(changed, map[string]any{"operation_id": workflowID, "operation_status": status, "diagnostic_classification": diagnostics.Classification, "remote_exit_status": diagnostics.ExitStatus, "remote_stderr": diagnostics.Stderr, "remote_error": diagnostics.Error, "safe_result_summary": diagnostics.Summary, "recommended_next_action": diagnostics.RecommendedNextAction})
+			changed = append(changed, map[string]any{"finding_key": findingKey, "step_id": stepID, "operation_kind": operationKind, "operation_id": workflowID, "operation_status": status, "result_usable": diagnostics.ResultUsable, "remote_stdout": diagnostics.Stdout, "diagnostic_classification": diagnostics.Classification, "remote_exit_status": diagnostics.ExitStatus, "remote_stderr": diagnostics.Stderr, "remote_error": diagnostics.Error, "safe_result_summary": diagnostics.Summary, "recommended_next_action": diagnostics.RecommendedNextAction})
 		}
-		var findingKey string
-		if s.DB.DB.QueryRowContext(ctx, `SELECT finding_key FROM finding_operations WHERE operation_id=?`, workflowID).Scan(&findingKey) == nil {
-			if status == "completed" {
-				_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='verification_pending', updated_at=? WHERE finding_key=?`, now, findingKey)
-				_ = event(ctx, s.DB, findingKey, "operation_completed", "Proxyma operation completed; verification required")
-			}
-			if status == "failed" {
-				_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='failed', blocked_reason=?, required_next_action=?, lease_owner=NULL, lease_expires_at=NULL, updated_at=? WHERE finding_key=?`, diagnostics.Classification, diagnostics.RecommendedNextAction, now, findingKey)
-				_ = event(ctx, s.DB, findingKey, "operation_failed", "Proxyma operation failed")
-			}
+		if status == "completed" {
+			_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='verification_pending', updated_at=? WHERE finding_key=?`, now, findingKey)
+			_ = event(ctx, s.DB, findingKey, "operation_completed", "Proxyma operation completed; verification required")
+		}
+		if status == "failed" {
+			_, _ = s.DB.DB.ExecContext(ctx, `UPDATE findings SET workflow_status='failed', blocked_reason=?, required_next_action=?, lease_owner=NULL, lease_expires_at=NULL, updated_at=? WHERE finding_key=?`, diagnostics.Classification, diagnostics.RecommendedNextAction, now, findingKey)
+			_ = event(ctx, s.DB, findingKey, "operation_failed", "Proxyma operation failed")
 		}
 	}
 	return changed

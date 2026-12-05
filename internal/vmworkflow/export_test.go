@@ -73,7 +73,7 @@ func TestRunExportCreatesWorkbookCSVAndReadOnlySnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(operationRows) == 0 || operationRows[0][10] != "submitted_payload" || operationRows[0][17] != "diagnostic_classification" {
+	if len(operationRows) == 0 || operationRows[0][10] != "submitted_payload" || operationRows[0][17] != "diagnostic_classification" || operationRows[0][24] != "remote_stdout" || operationRows[0][25] != "result_usable" {
 		t.Fatalf("Operations sheet did not expose payload diagnostics: %#v", operationRows)
 	}
 	mappingRows, err := file.GetRows("Harness Field Mapping")
