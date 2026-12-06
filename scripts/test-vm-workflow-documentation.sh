@@ -11,6 +11,8 @@ state_doc="$ROOT/docs/vulnerability-management-state-machine.md"
 cron_example="$ROOT/harness/workflows/vulnerability-management/cron.example"
 worker_launcher="$ROOT/harness/workflows/vulnerability-management/run-hermes-worker.sh"
 prompt_configurator="$ROOT/harness/workflows/vulnerability-management/configure-hermes-worker-prompt.sh"
+source_installer="$ROOT/scripts/install-proxyma-client-vm-workflow-linux-source.sh"
+source_installer_test="$ROOT/scripts/test-install-proxyma-client-vm-workflow-linux-source.sh"
 
 fail() {
   echo "FAIL: $*" >&2
@@ -26,9 +28,18 @@ assets=(
   proxyma-client-vm-workflow-windows-arm64.exe
 )
 
-for file in "$release_doc" "$source_doc" "$testing_doc" "$workflow" "$workflow_doc" "$state_doc" "$cron_example" "$worker_launcher" "$prompt_configurator"; do
+for file in "$release_doc" "$source_doc" "$testing_doc" "$workflow" "$workflow_doc" "$state_doc" "$cron_example" "$worker_launcher" "$prompt_configurator" "$source_installer" "$source_installer_test"; do
   [[ -f "$file" ]] || fail "missing documentation or release workflow: $file"
 done
+
+grep -F 'install-proxyma-client-vm-workflow-linux-source.sh' "$source_doc" >/dev/null || fail "source guide omits the Linux source installer"
+grep -F -- '--project-dir' "$source_doc" >/dev/null || fail "source guide omits Linux source installer project argument"
+grep -F -- '--report' "$source_doc" >/dev/null || fail "source guide omits Linux source installer report argument"
+grep -F 'install-proxyma-client-vm-workflow-linux-source.sh' "$workflow_doc" >/dev/null || fail "workflow guide omits the Linux source installer"
+grep -F 'runtime project directory must not overlap' "$source_installer" >/dev/null || fail "Linux source installer omits overlap protection"
+grep -F 'reset --confirm-reset --backup-dir' "$source_installer" >/dev/null || fail "Linux source installer omits database quarantine"
+grep -F 'pulse --action-required' "$source_installer" >/dev/null || fail "Linux source installer omits initial pulse"
+grep -F 'Linux source installer integration test passed' "$source_installer_test" >/dev/null || fail "Linux source installer test is incomplete"
 
 for asset in "${assets[@]}"; do
   grep -F "$asset" "$release_doc" >/dev/null || fail "release guide omits $asset"
@@ -229,6 +240,14 @@ grep -F 'Report import and database restore still require' "$prompt" >/dev/null 
 grep -F 'payloads submitted by' "$prompt" >/dev/null || fail "workflow prompt does not require operation payloads"
 grep -F 'payload is the exact command executed on the remote target' "$prompt" >/dev/null || fail "workflow prompt omits executable payload contract"
 grep -F 'Never put `ssh`, `winrm`, `winrs`, `Command:`' "$prompt" >/dev/null || fail "workflow prompt omits transport-wrapper prohibition"
+grep -F 'regular non-root user' "$prompt" >/dev/null || fail "workflow prompt omits non-root target assumption"
+grep -F 'non-interactive `sudo -n`' "$prompt" >/dev/null || fail "workflow prompt omits explicit sudo requirement"
+grep -F 'sudo -n chown root:root' "$prompt" >/dev/null || fail "workflow prompt omits privileged payload example"
+grep -F 'Never assume the' "$prompt" >/dev/null || fail "workflow prompt permits assuming root"
+grep -F 'never use password injection' "$prompt" >/dev/null || fail "workflow prompt omits password-injection prohibition"
+grep -F 'If sudo is' "$prompt" >/dev/null || fail "workflow prompt omits sudo failure handling"
+grep -F 'requires a password or TTY' "$prompt" >/dev/null || fail "workflow prompt omits password/TTY sudo handling"
+grep -F 'do not invent a sudo equivalent' "$prompt" >/dev/null || fail "workflow prompt incorrectly lacks Windows elevation boundary"
 grep -F 'remote_syntax_error' "$prompt" >/dev/null || fail "workflow prompt omits remote syntax diagnosis"
 grep -F 'never replay the' "$prompt" >/dev/null || fail "workflow prompt omits malformed-payload retry guard"
 grep -F 'no_work` is a normal stop condition' "$prompt" >/dev/null || fail "workflow prompt omits no-work stop guidance"
@@ -277,5 +296,12 @@ grep -F 'proxyma-client-vm-workflow --help' "$workflow_doc" >/dev/null || fail "
 grep -F 'finding show` is not' "$workflow_doc" >/dev/null || fail "workflow documentation omits finding syntax correction"
 grep -F 'payload` is the exact remote shell or PowerShell command' "$workflow_doc" >/dev/null || fail "workflow documentation omits executable payload contract"
 grep -F 'remote syntax errors' "$workflow_doc" >/dev/null || fail "workflow documentation omits operation diagnostics"
+grep -F 'regular non-root user' "$workflow_doc" >/dev/null || fail "workflow documentation omits non-root target assumption"
+grep -F 'non-interactive `sudo -n`' "$workflow_doc" >/dev/null || fail "workflow documentation omits explicit sudo requirement"
+grep -F 'sudo -n chown root:root' "$workflow_doc" >/dev/null || fail "workflow documentation omits privileged payload example"
+grep -F 'Windows equivalent of sudo' "$workflow_doc" >/dev/null || fail "workflow documentation omits Windows elevation boundary"
+grep -F 'agent-facing `proxyma-client-vm-workflow` command contract' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omitted command contract"
+grep -F 'regular non-root user' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omits non-root target assumption"
+grep -F 'sudo -n chown root:root' "$ROOT/harness/workflows/vulnerability-management/README.md" >/dev/null || fail "workflow README omits privileged payload example"
 
 echo "proxyma-client-vm-workflow documentation validation passed."

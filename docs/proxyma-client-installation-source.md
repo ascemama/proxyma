@@ -148,6 +148,60 @@ The same automatic source metadata behavior applies on Windows. Set the
 corresponding environment variables before invoking the script when custom or
 reproducible metadata is required.
 
+## One-command Linux vulnerability-workflow installation
+
+When the goal is to rebuild the client, install the matching harness, import a
+Nessus report, and immediately prepare the vulnerability-management workflow,
+use the Linux source installer from this checkout:
+
+```bash
+bash ./scripts/install-proxyma-client-vm-workflow-linux-source.sh \
+  --project-dir "$PROJECT_DIR" \
+  --report "$NESSUS_CSV"
+```
+
+This command is intentionally Linux-only and source-build-only. It builds both
+`proxyma-client` and `proxyma-client-vm-workflow` for Linux, packages the
+current harness working tree, and installs all three matching artifacts. The
+runtime project directory must already exist and must be separate from the
+source checkout; the script refuses overlapping directories and unsafe
+symbolic links. The default generic Hermes skill is installed below
+`$HOME/.hermes/skills`.
+
+The report argument must be a readable regular CSV or XLSX file. The script
+copies it into `PROXYMA_CLIENT_VM_WORKFLOW_INCOMING_DIR`, imports it with the
+configured `PROXYMA_CLIENT_VM_WORKFLOW_PROFILE`, runs access reconciliation,
+and then runs `doctor --check-proxyma`, `status`, and an initial
+`pulse --action-required`. A pulse exit status of `1` only means that there is
+currently no actionable work; other failures stop the installation.
+
+All other workflow settings retain their normal environment-variable
+overrides, including `PROXYMA_CLIENT_VM_WORKFLOW_BIN`, `*_STATE_DIR`, `*_DB`,
+`*_INCOMING_DIR`, `*_REPORTS_DIR`, `*_BACKUPS_DIR`, `*_PROXYMA_CONFIG`,
+`*_PROFILE`, `*_PROMPT`, and `*_LAUNCHER`. `PROXYMA_VERSION`, `PROXYMA_COMMIT`,
+`GOARCH`, and `CGO_ENABLED` are also honored by the underlying build and
+packaging scripts. Use `--bin-dir`, `--harness-type`, and `--skill-dir` for
+installer-specific overrides.
+
+If a workflow database already exists, the script does not overwrite it. It
+uses the workflow binary's reset operation to quarantine the database and its
+SQLite sidecars below `PROXYMA_CLIENT_VM_WORKFLOW_BACKUPS_DIR`, then creates a
+fresh database before importing the report. An active lease prevents the
+reset, so stop existing workers and retry rather than using a destructive
+manual deletion. A legacy schema-1 database is rejected by the renamed binary;
+when that exact rejection is detected, the installer quarantines the database
+and its sidecars without opening or deleting them. Other reset errors still
+stop the installation.
+
+Hermes is never started automatically. After the diagnostics complete, the
+script prints the exact command using the configured
+`harness/workflows/vulnerability-management/run-hermes-worker.sh` launcher.
+It also renders the project-local `harness/workflows/vulnerability-management/cron`
+file with the selected binary, database, report, profile, prompt, and launcher
+paths; review it before installing it into the active crontab. Configure the
+Proxyma URL and agent credentials before running the script so access
+reconciliation and the launcher can use the installed client.
+
 ## Install the built executable and harness
 
 Set `PROJECT_DIR` to the project directory where the harness will work. This
