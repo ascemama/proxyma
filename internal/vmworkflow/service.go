@@ -61,6 +61,20 @@ func (s *Service) Status(ctx context.Context) (StatusSummary, error) {
 }
 
 func (s *Service) Claim(ctx context.Context, worker string, lease time.Duration) (Finding, error) {
+	return s.claim(ctx, "", worker, lease)
+}
+
+// ClaimFinding reclaims one specific eligible finding. It is intentionally an
+// additive API used by resumed workers so a lease expiry cannot cause a global
+// claim to select a different finding.
+func (s *Service) ClaimFinding(ctx context.Context, key, worker string, lease time.Duration) (Finding, error) {
+	if strings.TrimSpace(key) == "" {
+		return Finding{}, cliErr("invalid_input", "finding_key is required", false)
+	}
+	return s.claim(ctx, key, worker, lease)
+}
+
+func (s *Service) claim(ctx context.Context, requestedKey, worker string, lease time.Duration) (Finding, error) {
 	worker = strings.TrimSpace(worker)
 	if worker == "" {
 		return Finding{}, cliErr("invalid_input", "worker-id is required", false)
@@ -86,9 +100,39 @@ func (s *Service) Claim(ctx context.Context, worker string, lease time.Duration)
 		}
 	}()
 	var key string
-	query := `SELECT finding_key FROM findings WHERE (workflow_status='ready' OR (workflow_status='failed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR workflow_status='verification_pending' OR (workflow_status='in_progress' AND (lease_owner=? OR lease_expires_at IS NULL OR lease_expires_at < ?))) AND (lease_expires_at IS NULL OR lease_expires_at < ? OR lease_owner=?) ORDER BY CASE WHEN cvss_v4_threat_score IS NULL THEN 1 ELSE 0 END, cvss_v4_threat_score DESC, CASE WHEN cvss_v4_base_score IS NULL THEN 1 ELSE 0 END, cvss_v4_base_score DESC, COALESCE(vpr, -1) DESC, COALESCE(epss, -1) DESC, COALESCE(last_observed_at, '') ASC, finding_key LIMIT 1`
-	if err := conn.QueryRowContext(ctx, query, nowText, worker, nowText, nowText, worker).Scan(&key); err != nil {
+	query := `SELECT finding_key FROM findings WHERE (workflow_status='ready' OR (workflow_status='failed' AND (next_attempt_at IS NULL OR next_attempt_at <= ?)) OR workflow_status='verification_pending' OR (workflow_status='in_progress' AND (lease_owner=? OR lease_expires_at IS NULL OR lease_expires_at < ?))) AND (workflow_status <> 'ready' OR NOT EXISTS (SELECT 1 FROM finding_operations o WHERE o.finding_key=findings.finding_key AND o.operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma'))) AND (lease_expires_at IS NULL OR lease_expires_at < ? OR lease_owner=?)`
+	args := []any{nowText, worker, nowText, nowText, worker}
+	if requestedKey != "" {
+		query += ` AND finding_key=?`
+		args = append(args, requestedKey)
+	}
+	query += ` ORDER BY CASE WHEN cvss_v4_threat_score IS NULL THEN 1 ELSE 0 END, cvss_v4_threat_score DESC, CASE WHEN cvss_v4_base_score IS NULL THEN 1 ELSE 0 END, cvss_v4_base_score DESC, COALESCE(vpr, -1) DESC, COALESCE(epss, -1) DESC, COALESCE(last_observed_at, '') ASC, finding_key LIMIT 1`
+	if err := conn.QueryRowContext(ctx, query, args...).Scan(&key); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
+			if requestedKey != "" {
+				var status, owner string
+				var leaseExpires sql.NullString
+				if statusErr := conn.QueryRowContext(ctx, `SELECT workflow_status, COALESCE(lease_owner,''), lease_expires_at FROM findings WHERE finding_key=?`, requestedKey).Scan(&status, &owner, &leaseExpires); statusErr == nil {
+					if owner != "" && owner != worker && leaseActive(leaseExpires.String, now) {
+						return Finding{}, cliErrDetails("lease_conflict", "the requested finding has an active lease owned by another worker", false, map[string]any{"workflow_status": status, "lease_expired": false, "owned_by_worker": false, "recommended_next_action": "inspect the finding and wait for the active lease to expire"})
+					}
+					if status == "resolved" || status == "blocked" || status == "unsupported" {
+						return Finding{}, cliErrDetails("invalid_transition", "the requested finding is terminal and cannot be claimed", false, map[string]any{"workflow_status": status, "recommended_next_action": "inspect the finding; do not reclaim a terminal finding"})
+					}
+					if status == "ready" {
+						var operationID, operationStatus string
+						if opErr := conn.QueryRowContext(ctx, `SELECT operation_id, operation_status FROM finding_operations WHERE finding_key=? AND operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') ORDER BY COALESCE(submitted_at,'') DESC, operation_id DESC LIMIT 1`, requestedKey).Scan(&operationID, &operationStatus); opErr == nil {
+							return Finding{}, cliErrDetails("operation_pending", "the requested finding has an active operation and cannot be reclaimed as ready", true, map[string]any{"operation_id": operationID, "operation_status": operationStatus, "recommended_next_action": "pulse the existing operation before reclaiming the finding"})
+						}
+					}
+				}
+			}
+			if requestedKey == "" {
+				var operationID, operationStatus, pendingFinding string
+				if pendingErr := conn.QueryRowContext(ctx, `SELECT o.operation_id, o.operation_status, o.finding_key FROM finding_operations o JOIN findings f ON f.finding_key=o.finding_key WHERE f.workflow_status='ready' AND o.operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') ORDER BY COALESCE(o.submitted_at,'') DESC, o.operation_id DESC LIMIT 1`).Scan(&operationID, &operationStatus, &pendingFinding); pendingErr == nil {
+					return Finding{}, cliErrDetails("operation_pending", "a ready finding has an active operation and cannot be claimed safely", true, map[string]any{"finding_key": pendingFinding, "operation_id": operationID, "operation_status": operationStatus, "recommended_next_action": "pulse the existing operation and repair the finding state before claiming more work"})
+				}
+			}
 			return Finding{}, cliErr("no_work", "no actionable findings", false)
 		}
 		return Finding{}, err

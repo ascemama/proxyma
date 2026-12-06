@@ -119,7 +119,11 @@ func Run(args []string, stdout, stderr io.Writer) int {
 	case "status", "ready":
 		data, err = service.Status(ctx)
 	case "claim":
-		data, err = service.Claim(ctx, o.worker, time.Duration(o.leaseSeconds)*time.Second)
+		if o.finding != "" {
+			data, err = service.ClaimFinding(ctx, o.finding, o.worker, time.Duration(o.leaseSeconds)*time.Second)
+		} else {
+			data, err = service.Claim(ctx, o.worker, time.Duration(o.leaseSeconds)*time.Second)
+		}
 	case "lease-renew":
 		data, err = nil, service.RenewLease(ctx, o.finding, o.worker, time.Duration(o.leaseSeconds)*time.Second)
 	case "lease-release":

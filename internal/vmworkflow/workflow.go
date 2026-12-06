@@ -210,6 +210,14 @@ func (s *Service) FindingTransition(ctx context.Context, key, target, reason, ne
 	if target == "requeue" && current.LeaseOwner != "" && (strings.TrimSpace(worker) == "" || current.LeaseOwner != worker) {
 		return s.leaseConflict(ctx, key, worker, "wait for the lease to expire or ask its owner to requeue the finding")
 	}
+	if target == "requeue" {
+		var operationID, operationStatus string
+		if err := s.DB.DB.QueryRowContext(ctx, `SELECT operation_id, operation_status FROM finding_operations WHERE finding_key=? AND operation_status IN ('prepared','submitting','submission_unknown','submitted','waiting_proxyma') ORDER BY COALESCE(submitted_at,'') DESC, operation_id DESC LIMIT 1`, key).Scan(&operationID, &operationStatus); err == nil {
+			return cliErrDetails("operation_pending", "a finding with an active operation cannot be requeued", true, map[string]any{"operation_id": operationID, "operation_status": operationStatus, "workflow_status": current.WorkflowStatus, "recommended_next_action": "keep the finding in its retryable state and pulse the existing operation"})
+		} else if !errors.Is(err, sql.ErrNoRows) {
+			return err
+		}
+	}
 	if target != "requeue" && strings.TrimSpace(reason) == "" {
 		return cliErr("invalid_input", "a reason is required", false)
 	}

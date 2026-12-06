@@ -71,6 +71,74 @@ func TestExpiredInProgressLeaseCanBeReclaimedButActiveLeaseCannot(t *testing.T) 
 	}
 }
 
+func TestTargetedClaimReclaimsOnlyRequestedFinding(t *testing.T) {
+	db, service, finding := importAndClaim(t, "targeted-old-worker")
+	if _, err := db.DB.Exec(`UPDATE findings SET workflow_status='in_progress', lease_owner='targeted-old-worker', lease_expires_at=? WHERE finding_key=?`, time.Now().UTC().Add(-time.Minute).Format(time.RFC3339Nano), finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	claimed, err := service.ClaimFinding(context.Background(), finding.FindingKey, "targeted-new-worker", time.Minute)
+	if err != nil || claimed.FindingKey != finding.FindingKey || claimed.LeaseOwner != "targeted-new-worker" {
+		t.Fatalf("targeted claim=%#v err=%v", claimed, err)
+	}
+	if _, err := db.DB.Exec(`UPDATE findings SET lease_expires_at=? WHERE finding_key=?`, time.Now().UTC().Add(time.Minute).Format(time.RFC3339Nano), finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.ClaimFinding(context.Background(), finding.FindingKey, "other-worker", time.Minute); err == nil {
+		t.Fatal("targeted claim bypassed active lease")
+	}
+}
+
+func TestInspectPlanReturnsCompletedAndBlockedPlans(t *testing.T) {
+	db, service, finding := importAndClaim(t, "plan-inspect-worker")
+	if _, err := service.PlanCreate(context.Background(), PlanInput{FindingKey: finding.FindingKey, Goal: "inspect plan history", Steps: []StepInput{{Kind: "assessment", Description: "inspect"}}, WorkerID: "plan-inspect-worker"}, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB.Exec(`UPDATE remediation_plans SET status='completed' WHERE finding_key=?`, finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	plan, err := service.InspectPlan(context.Background(), finding.FindingKey)
+	if err != nil || plan["status"] != "completed" {
+		t.Fatalf("completed plan=%#v err=%v", plan, err)
+	}
+	if _, err := db.DB.Exec(`UPDATE remediation_plans SET status='blocked' WHERE finding_key=?`, finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	plan, err = service.InspectPlan(context.Background(), finding.FindingKey)
+	if err != nil || plan["status"] != "blocked" {
+		t.Fatalf("blocked plan=%#v err=%v", plan, err)
+	}
+}
+
+func TestRequeueRejectsFindingWithPendingOperation(t *testing.T) {
+	db, service, finding := importAndClaim(t, "requeue-worker")
+	if _, err := db.DB.Exec(`INSERT INTO finding_operations(operation_id, finding_key, operation_kind, operation_status, submitted_at) VALUES ('pending-requeue-op', ?, 'verification', 'waiting_proxyma', ?)`, finding.FindingKey, time.Now().UTC().Format(time.RFC3339Nano)); err != nil {
+		t.Fatal(err)
+	}
+	err := service.FindingTransition(context.Background(), finding.FindingKey, "requeue", "pending infrastructure recovery", "pulse existing operation", "requeue-worker")
+	var typed *workflowError
+	if !errors.As(err, &typed) || typed.Code != "operation_pending" || !typed.Retryable {
+		t.Fatalf("requeue error=%v", err)
+	}
+	var status string
+	if err := db.DB.QueryRow(`SELECT workflow_status FROM findings WHERE finding_key=?`, finding.FindingKey).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "in_progress" {
+		t.Fatalf("requeue mutated finding to %s", status)
+	}
+	if _, err := db.DB.Exec(`UPDATE findings SET workflow_status='ready', lease_owner=NULL, lease_expires_at=NULL WHERE finding_key=?`, finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.DB.Exec(`UPDATE findings SET workflow_status='resolved', lease_owner=NULL, lease_expires_at=NULL WHERE finding_key<>?`, finding.FindingKey); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := service.Claim(context.Background(), "global-worker", time.Minute); err == nil {
+		t.Fatal("global claim ignored ready finding with pending operation")
+	} else if !errors.As(err, &typed) || typed.Code != "operation_pending" {
+		t.Fatalf("global claim error=%v", err)
+	}
+}
+
 func TestOperationReplayAndActiveDuplicateGuard(t *testing.T) {
 	db, service, finding := importAndClaim(t, "operation-worker")
 	if _, err := service.PlanCreate(context.Background(), PlanInput{FindingKey: finding.FindingKey, Goal: "test operation guard", Steps: []StepInput{{Kind: "assessment", Description: "inspect"}}, WorkerID: "operation-worker"}, false); err != nil {

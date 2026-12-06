@@ -11,9 +11,9 @@ func (s *Service) InspectPlan(ctx context.Context, findingKey string) (map[strin
 	var planID, assumptions, current, status, created, updated string
 	var revision int
 	var goal string
-	err := s.DB.DB.QueryRowContext(ctx, `SELECT plan_id, plan_revision, goal, COALESCE(assumptions,''), COALESCE(current_step_id,''), status, created_at, updated_at FROM remediation_plans WHERE finding_key=? AND status='active' ORDER BY plan_revision DESC LIMIT 1`, findingKey).Scan(&planID, &revision, &goal, &assumptions, &current, &status, &created, &updated)
+	err := s.DB.DB.QueryRowContext(ctx, `SELECT plan_id, plan_revision, goal, COALESCE(assumptions,''), COALESCE(current_step_id,''), status, created_at, updated_at FROM remediation_plans WHERE finding_key=? AND status<>'superseded' ORDER BY plan_revision DESC LIMIT 1`, findingKey).Scan(&planID, &revision, &goal, &assumptions, &current, &status, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, cliErr("not_found", "active remediation plan was not found", false)
+		return nil, cliErr("not_found", "remediation plan was not found", false)
 	}
 	if err != nil {
 		return nil, err
