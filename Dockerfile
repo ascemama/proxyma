@@ -21,7 +21,7 @@ COPY --from=frontend /src/frontend/dist ./internal/web/dist
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -tags embedded_frontend -trimpath -ldflags="-s -w -X proxyma/internal/buildinfo.rawVersion=$BUILD_VERSION -X proxyma/internal/buildinfo.rawCommit=$BUILD_COMMIT" -o /out/proxyma ./cmd/proxyma
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -trimpath -ldflags="-s -w" -o /out/proxymactl ./cmd/proxymactl
 
-FROM alpine:3.24
+FROM alpine:3.25
 LABEL org.opencontainers.image.title="Proxyma" \
   org.opencontainers.image.description="Policy-enforcing proxy for AI agent access to remote systems" \
   org.opencontainers.image.source="https://github.com/ascemama/proxyma" \
